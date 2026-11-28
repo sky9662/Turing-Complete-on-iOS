@@ -19,11 +19,20 @@ cat > "$app/Info.plist" <<'PLIST'
 <key>CFBundleExecutable</key><string>TCVIXLProbe</string>
 <key>CFBundleName</key><string>TC VIXL Probe</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>2</string>
-<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>3</string>
+<key>CFBundleShortVersionString</key><string>1.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
 <key>UILaunchScreen</key><dict/>
+<key>UIApplicationSceneManifest</key><dict>
+  <key>UIApplicationSupportsMultipleScenes</key><false/>
+  <key>UISceneConfigurations</key><dict>
+    <key>UIWindowSceneSessionRoleApplication</key><array><dict>
+      <key>UISceneConfigurationName</key><string>VIXL Diagnostics</string>
+      <key>UISceneDelegateClassName</key><string>TCProbeSceneDelegate</string>
+    </dict></array>
+  </dict>
+</dict>
 </dict></plist>
 PLIST
 cp "$root/LICENCE" "$app/VIXL-LICENCE"
@@ -34,3 +43,4 @@ xcrun vtool -show-build "$app/TCVIXLProbe" | grep -i 'platform IOS'
 xcrun nm -u "$app/TCVIXLProbe" > "$out/imports.txt"
 if grep -E 'pthread_jit_write|MAP_JIT' "$out/imports.txt"; then exit 1; fi
 (cd "$out" && zip -qr tc-vixl-probe.ipa Payload && shasum -a 256 tc-vixl-probe.ipa > tc-vixl-probe.ipa.sha256)
+(cd "$out" && unzip -tq tc-vixl-probe.ipa && shasum -a 256 -c tc-vixl-probe.ipa.sha256)

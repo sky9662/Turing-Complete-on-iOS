@@ -131,3 +131,24 @@ jobs:
             ${{ runner.temp }}/vixl-device/tc-vixl-probe.ipa.sha256
             ${{ runner.temp }}/vixl-device/imports.txt
           if-no-files-found: error
+  publish-vixl-device:
+    needs: [portable, apple, vixl-reference, vixl-apple]
+    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tc-vixl-device-probe
+          path: release
+      - name: Publish direct unsigned diagnostic IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: tc-vixl-device-probe-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euxo pipefail
+          test "$GH_REPO" = sky9662/macos-on-ios-build
+          (cd release && sha256sum -c tc-vixl-probe.ipa.sha256 && unzip -tq tc-vixl-probe.ipa)
+          gh release create "$TAG" release/tc-vixl-probe.ipa release/tc-vixl-probe.ipa.sha256 --target "$GITHUB_SHA" --title "VIXL device diagnostics $TAG" --notes "Unsigned UIKit diagnostic with manual fixed A64 interpreter stages and a local persistent journal. No JIT requested. Device results pending." --prerelease
