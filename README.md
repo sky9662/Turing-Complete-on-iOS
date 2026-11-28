@@ -19,7 +19,7 @@ Download the direct diagnostic IPA from Releases, then use your own valid signin
 
 ### Diagnostic app identity
 
-TC Mesa uses the stable application bundle identifier `com.sky9662.tcmesadiagnostics`, already registered by existing Mesa testers. Do not change it between releases. The final IPA identifier is checked during CI. The earlier TC Diagnostics app has a separate identifier; framework identifiers remain unchanged.
+TC Mesa uses the stable application bundle identifier `com.sky9662.tcmesadiagnostics`, already registered by existing Mesa testers. Do not change it between releases. The final IPA identifier is checked during CI. The VIXL device probe also reuses `com.sky9662.tcmesadiagnostics` as an alternate diagnostic build, not a separately installed app. Sign with the same team and identifier. The earlier TC Diagnostics app has a separate identifier; framework identifiers remain unchanged.
 
 ### Local packaging preflight
 

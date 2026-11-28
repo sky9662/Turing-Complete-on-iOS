@@ -15,11 +15,11 @@ cat > "$app/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.sky9662.tcvixlprobe</string>
+<key>CFBundleIdentifier</key><string>com.sky9662.tcmesadiagnostics</string>
 <key>CFBundleExecutable</key><string>TCVIXLProbe</string>
 <key>CFBundleName</key><string>TC VIXL Probe</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleVersion</key><string>2</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 <key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
@@ -28,6 +28,7 @@ cat > "$app/Info.plist" <<'PLIST'
 PLIST
 cp "$root/LICENCE" "$app/VIXL-LICENCE"
 plutil -lint "$app/Info.plist"
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.sky9662.tcmesadiagnostics
 xcrun lipo -verify_arch arm64 "$app/TCVIXLProbe"
 xcrun vtool -show-build "$app/TCVIXLProbe" | grep -i 'platform IOS'
 xcrun nm -u "$app/TCVIXLProbe" > "$out/imports.txt"
