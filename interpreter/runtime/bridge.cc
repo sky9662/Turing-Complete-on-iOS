@@ -7,6 +7,7 @@
 #include <string>
 #include <unordered_map>
 #include <sys/stat.h>
+#include <unistd.h>
 #include "aarch64/simulator-aarch64.h"
 
 using namespace vixl::aarch64;
@@ -77,8 +78,12 @@ Region &containing(uintptr_t address, uint64_t size) {
 uintptr_t allocate(uint64_t size) {
     if (!size || size > max_arena || size > max_total - total) reject("allocation_limit");
     Region region;
-    region.data.reset(static_cast<unsigned char *>(std::calloc(1, static_cast<size_t>(size))));
-    if (!region.data) reject("allocation_failed");
+    const long page = sysconf(_SC_PAGESIZE);
+    if (page < static_cast<long>(sizeof(void *)) || (page & (page - 1))) reject("page_alignment_unavailable");
+    void *storage = nullptr;
+    if (posix_memalign(&storage, static_cast<size_t>(page), static_cast<size_t>(size)) != 0 || !storage) reject("allocation_failed");
+    region.data.reset(static_cast<unsigned char *>(storage));
+    std::memset(region.data.get(), 0, static_cast<size_t>(size));
     region.size = size;
     const uintptr_t base = reinterpret_cast<uintptr_t>(region.data.get());
     if (base % 16) reject("allocation_alignment");

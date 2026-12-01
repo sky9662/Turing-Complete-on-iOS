@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
+#include <unistd.h>
 
 static void check(bool value, const char *message) { if (!value) throw std::runtime_error(message); }
 static uintptr_t allocate(size_t size, uint32_t op = TCIAllocate, uint64_t owner = 0) {
@@ -23,6 +24,7 @@ int main() {
     try {
         constexpr size_t prefix = 16, bytes = sizeof(tc_dispatch_words), size = prefix + bytes;
         const auto base = allocate(size), code = base + prefix;
+        check(base % static_cast<uintptr_t>(sysconf(_SC_PAGESIZE)) == 0, "mmap-style page alignment missing");
         std::memcpy(reinterpret_cast<void *>(code), tc_dispatch_words, bytes);
         TCIFrame invalid{}; invalid.x[0] = code;
         check(TCIEnter(&invalid, TCIInvoke, 0) != 0, "unsealed invoke accepted");

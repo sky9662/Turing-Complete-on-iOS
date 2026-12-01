@@ -9,7 +9,7 @@ with original files retained and no DRM, Steam or platform-security changes.
 ## Runtime behavior
 
 `TCIEnter` receives an 800-byte native register frame and an operation selector.
-Allocation returns aligned zeroed data, with 128 MiB per arena and 256 MiB total
+Allocation returns host-page-aligned zeroed data, with 128 MiB per arena and 256 MiB total
 limits. Persistent allocations are keyed by the calling adapter's identity.
 The phase transition records a writable or sealed code range. Invocation
 requires a registered, aligned entry inside that range, including interior
