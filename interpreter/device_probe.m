@@ -89,7 +89,8 @@ static int TCPersistCheckpoint(void *context, const char *message) {
     NSArray<NSString *> *stageTitles = @[
         @"1. Decoder", @"2. Stack allocation", @"3. Simulator construction",
         @"4. Single MUL + RET", @"5. Correctness fixtures", @"6. 10,000-call benchmark",
-        @"7. Circuit-state workload", @"8. Cell-update benchmark"
+        @"7. Circuit-state workload", @"8. Cell-update benchmark",
+        @"9. Owned region dispatch"
     ];
     __weak TCProbeViewController *weakSelf = self;
     for (NSUInteger i = 0; i < stageTitles.count; ++i) {

@@ -1,0 +1,15 @@
+#ifndef TC_DISPATCH_FIXTURE_H
+#define TC_DISPATCH_FIXTURE_H
+#include <cstdint>
+
+// Independent fixed source fixture, checked against dispatch_fixture.s.
+alignas(4) static constexpr uint32_t tc_dispatch_words[] = {
+    0x10000009, 0xeb09001f, 0x54000361, 0xa9bf7bfd, 0x910003fd,
+    0xb40001a2, 0xb4000183, 0xaa0103e5, 0xaa0203e6, 0xf94000a7,
+    0x9400000b, 0xf90000a7, 0xca070084, 0x910020a5, 0xf10004c6,
+    0x54ffff41, 0xf1000463, 0x54fffec1, 0xaa0403e0, 0xa8c17bfd,
+    0xd65f03c0, 0xca0400e7, 0xb10004e7, 0x54000062, 0xca4744e7,
+    0x14000002, 0xaa2703e7, 0x9b047ce7, 0xd65f03c0, 0x92800000,
+    0xd65f03c0, 0xd61f0000
+};
+#endif

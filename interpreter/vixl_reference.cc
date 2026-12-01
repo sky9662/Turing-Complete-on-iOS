@@ -2,6 +2,7 @@
 // simulator, not a sandbox for untrusted guest code. Never accept an input file.
 #include "device_probe.h"
 #include "workload_fixture.h"
+#include "dispatch_region.h"
 
 #include <chrono>
 #include <cstdint>
@@ -33,6 +34,7 @@ const char *tc_vixl_stage_title(TCProbeStage stage) {
         case TCProbeBenchmark: return "10,000-call benchmark";
         case TCProbeWorkload: return "Circuit-state workload correctness";
         case TCProbeWorkloadBenchmark: return "262,144 cell-update benchmark";
+        case TCProbeDispatch: return "Owned region dispatch contract";
         default: return "Unknown stage";
     }
 }
@@ -184,6 +186,100 @@ static const char *benchmark_workload(Simulator &sim, TCProbeCheckpoint checkpoi
     return nullptr;
 }
 
+#ifdef TC_NATIVE_WORKLOAD
+extern "C" uint64_t tc_dispatch_fixture(const void *, uint64_t *, uint64_t, uint64_t, uint64_t);
+extern "C" uint64_t tc_native_region_dispatch(const void *, uint64_t *, uint64_t, uint64_t, uint64_t);
+#endif
+
+static const char *check_dispatch_contract(Simulator &sim, TCProbeCheckpoint checkpoint, void *context) {
+    if (!checkpoint(context, "Checking owned-region write/seal/dispatch/retire lifecycle and invalid handles")) return "Log write failed";
+    TCDispatchRegion region, other;
+    TCDispatchRegion::Entry entry, foreign;
+    auto noop = [](const uint32_t *) {};
+    if (region.visit(entry, noop) || region.seal(&entry) || region.retire() ||
+        region.append_fixture(0, 1) || !region.begin() || region.begin() ||
+        region.append_fixture(0, SIZE_MAX) || region.append_fixture(1, 1) ||
+        region.append_fixture(0, 0) || !region.append_fixture(0, 3) || region.seal(&entry) ||
+        !region.append_fixture(3, std::size(tc_dispatch_words) - 3) || region.seal(nullptr) ||
+        !region.seal(&entry) || region.append_fixture(0, 1) || region.begin()) {
+        return "Region staging/seal validation failed";
+    }
+    if (!other.begin() || !other.append_fixture(0, std::size(tc_dispatch_words)) || !other.seal(&foreign) ||
+        region.visit(foreign, noop)) return "Foreign region handle accepted";
+    bool locked = false;
+    if (!region.visit(entry, [&](const uint32_t *) {
+            locked = !region.retire() && !region.visit(entry, noop) && !region.begin() &&
+                !region.append_fixture(0, 1) && !region.seal(&foreign);
+        }) || !locked) return "Region changed or reentered during dispatch";
+    bool caught = false;
+    try { region.visit(entry, [](const uint32_t *) { throw 7; }); }
+    catch (int value) { caught = value == 7; }
+    if (!caught || !region.visit(entry, noop)) return "Region lease did not recover after visitor exception";
+    auto stale = entry;
+    if (!region.retire() || !region.cleared() || region.visit(stale, noop) || region.retire() ||
+        !region.begin() || !region.append_fixture(0, std::size(tc_dispatch_words)) || !region.seal(&entry) ||
+        region.visit(stale, noop) || !region.visit(entry, noop)) return "Retired/stale region handle accepted";
+    {
+        TCDispatchRegion temporary;
+        if (!temporary.begin() || !temporary.append_fixture(0, std::size(tc_dispatch_words)) ||
+            !temporary.seal(&foreign)) return "Temporary region setup failed";
+    }
+    if (region.visit(foreign, noop)) return "Destroyed region handle accepted";
+    if (!checkpoint(context, "Lifecycle PASS; checking 36 code-pointer-first calls with nested guest BL/RET and stack save/restore")) return "Log write failed";
+    const auto sp = sim.ReadXRegister(31, Reg31IsStackPointer);
+    for (const size_t count : {size_t(0), size_t(1), tc_workload_cells}) {
+        for (const uint64_t rounds : {UINT64_C(0), UINT64_C(1), UINT64_C(17)}) {
+            for (const uint64_t seed : {UINT64_C(0), UINT64_C(1), UINT64_MAX, UINT64_C(0x123456789abcdef)}) {
+                auto actual = tc_workload_input(seed);
+                auto expected = actual;
+                const auto sum = tc_workload_oracle(expected.data() + 1, count, rounds, seed);
+                for (int reg = 19; reg <= 29; ++reg) sim.WriteXRegister(reg, 0x56780000 + reg);
+                uint64_t result = 0;
+                if (!region.visit(entry, [&](const uint32_t *code) {
+                        sim.WriteXRegister(0, reinterpret_cast<uintptr_t>(code));
+                        sim.WriteXRegister(1, reinterpret_cast<uintptr_t>(actual.data() + 1));
+                        sim.WriteXRegister(2, count);
+                        sim.WriteXRegister(3, rounds);
+                        sim.WriteXRegister(4, seed);
+                        sim.RunFrom(reinterpret_cast<const Instruction *>(code));
+                        result = static_cast<uint64_t>(sim.ReadXRegister(0));
+                    }) || result != sum || actual != expected) return "Owned-region dispatch ABI or memory mismatch";
+                if (sim.ReadXRegister(31, Reg31IsStackPointer) != sp) return "Dispatch fixture changed SP";
+                for (int reg = 19; reg <= 29; ++reg) {
+                    if (sim.ReadXRegister(reg) != 0x56780000 + reg) return "Dispatch fixture changed a preserved register";
+                }
+#ifdef TC_NATIVE_WORKLOAD
+                auto native = tc_workload_input(seed);
+                if (tc_native_region_dispatch(reinterpret_cast<const void *>(&tc_dispatch_fixture),
+                        native.data() + 1, count, rounds, seed) != sum || native != expected) {
+                    return "Native source dispatch disagrees with VIXL/oracle";
+                }
+#endif
+            }
+        }
+    }
+    auto invalid = tc_workload_input(1);
+    const auto untouched = invalid;
+    uint64_t result = 0;
+    if (!region.visit(entry, [&](const uint32_t *code) {
+            sim.WriteXRegister(0, 0);  // Fixed fixture rejects an incorrect code identity.
+            sim.WriteXRegister(1, reinterpret_cast<uintptr_t>(invalid.data() + 1));
+            sim.WriteXRegister(2, 1);
+            sim.WriteXRegister(3, 1);
+            sim.WriteXRegister(4, 1);
+            sim.RunFrom(reinterpret_cast<const Instruction *>(code));
+            result = static_cast<uint64_t>(sim.ReadXRegister(0));
+        }) || result != UINT64_MAX || invalid != untouched ||
+        sim.ReadXRegister(31, Reg31IsStackPointer) != sp) return "Wrong code identity was not rejected";
+    if (!region.retire() || !region.cleared() || region.visit(entry, noop)) return "Final region retirement failed";
+#ifdef TC_NATIVE_WORKLOAD
+    const char *message = "Dispatch PASS: 36 VIXL/oracle/native comparisons, wrong-code rejection, full buffers, guards and SP/registers";
+#else
+    const char *message = "Dispatch PASS: 36 VIXL/oracle comparisons, wrong-code rejection, full buffers, guards and SP/registers";
+#endif
+    return checkpoint(context, message) ? nullptr : "Log write failed";
+}
+
 const char *tc_vixl_run_stage(TCProbeStage stage, TCProbeCheckpoint checkpoint,
                               void *context, double *seconds) {
     if (stage < TCProbeDecoder || stage >= TCProbeStageCount) return "Unknown stage";
@@ -245,6 +341,8 @@ const char *tc_vixl_run_stage(TCProbeStage stage, TCProbeCheckpoint checkpoint,
             failure = check_workload(*sim, checkpoint, context);
         } else if (stage == TCProbeWorkloadBenchmark) {
             failure = benchmark_workload(*sim, checkpoint, context, seconds);
+        } else if (stage == TCProbeDispatch) {
+            failure = check_dispatch_contract(*sim, checkpoint, context);
         }
         if (failure && !checkpoint(context, failure)) return "Log write failed";
         if (!checkpoint(context, "Destroying VIXL simulator")) return "Log write failed";

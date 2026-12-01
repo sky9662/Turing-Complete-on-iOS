@@ -7,12 +7,12 @@ import subprocess
 import tempfile
 
 
-def verify(clang):
+def verify_fixture(clang, source, header_name, marker):
     root = pathlib.Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory() as temp:
         obj = pathlib.Path(temp) / "workload.o"
         subprocess.run([clang, "-target", "aarch64-none-elf", "-c",
-                        str(root / "workload.s"), "-o", str(obj)],
+                        str(root / source), "-o", str(obj)],
                        check=True, timeout=30)
         raw = obj.read_bytes()
     if raw[:6] != b"\x7fELF\x02\x01":
@@ -27,13 +27,22 @@ def verify(clang):
         raise ValueError("expected one .text section")
     section = text[0]
     actual = raw[section[4]:][:section[5]]
-    header = (root / "workload_fixture.h").read_text(encoding="utf-8")
-    body = header.split("tc_workload_words[] = {", 1)[1].split("};", 1)[0]
+    header = (root / header_name).read_text(encoding="utf-8")
+    body = header.split(marker + "[] = {", 1)[1].split("};", 1)[0]
     expected = b"".join(struct.pack("<I", int(word, 16))
                         for word in re.findall(r"0x[0-9a-fA-F]+", body))
     if not actual or actual != expected:
-        raise ValueError("workload.s and fixed instruction words differ")
-    print(f"PASS: workload assembly matches all {len(actual) // 4} A64 words")
+        raise ValueError(f"{source} and fixed instruction words differ")
+    # All branches/ADR in these fixtures are local. A relocation would mean
+    # raw section bytes do not yet represent the linked instruction stream.
+    if any(s[1] in (4, 9) and s[7] == sections.index(section) and s[5] for s in sections):
+        raise ValueError("fixed fixture text must not contain relocations")
+    print(f"PASS: {source} matches all {len(actual) // 4} A64 words")
+
+
+def verify(clang):
+    verify_fixture(clang, "workload.s", "workload_fixture.h", "tc_workload_words")
+    verify_fixture(clang, "dispatch_fixture.s", "dispatch_fixture.h", "tc_dispatch_words")
 
 
 if __name__ == "__main__":

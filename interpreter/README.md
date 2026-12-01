@@ -142,3 +142,60 @@ on macOS. Retain strict mode. The existing two-SDK build is the regression:
 macOS executes the native comparison and iOS must complete reference linking
 before packaging. No change to target, dependency version or executable-memory
 policy is needed.
+
+## Build 5 source dispatch and owned code regions
+
+Build 4 physical-device validation is recorded in
+[the device results](../docs/BUILD4-DEVICE-RESULTS.md): all eight stages passed,
+including the 80 workload cases and mean 0.044888 s for 262,144 updates.
+
+Continue integration research with conservative local argument provenance
+(`abi_audit.py`) and a source-only dispatch prototype, rather than waiting for
+complete vendor documentation before doing more static work. The audit follows
+straight-line wrapper prefixes, AAPCS64 register arguments/call clobbers and
+bounded stack saves. It stops at unsupported instructions, control flow or
+memory references. It reports API argument provenance and named direct-versus-
+stub call counts without instructions, addresses or unrelated function names.
+Reports must be outside both the repository and game input directory; output
+is create-only, and input hashes are compared before/after. Ten synthetic
+parser regressions include branch/unknown-operation stops, caller clobbers,
+partial-width stack overlap, missing labels and changed input. Static evidence
+does not recover a full C signature or a supported game interface.
+
+The local wrapper evidence identifies a code-pointer-first transfer with no
+integer argument reshuffle. Some relevant calls are direct within an image;
+exported names do not automatically make those calls replaceable by a dynamic
+library. Allocation/protection evidence can be investigated without importing
+game code, but the persistent allocation path and the generated kernel's
+actual state layout, callbacks and coverage remain unresolved. Private reports
+and commercial instruction streams stay outside this repository.
+
+Stage 9 in v1.3 Build 5 tests an independently authored source contract with
+x0=code identity, x1=fixture buffer, x2=count, x3=rounds and x4=seed. Only the
+first-argument dispatch shape is motivated by the wrapper evidence; the other
+fixture arguments are our test design, not a recovered game signature.
+The 32 fixed A64 words include ADR code-identity validation, guest stack
+save/restore, a local BL/RET helper, memory updates, flags and branches.
+Reassembly checks both fixtures and rejects unresolved text relocations.
+On macOS, a separately assembled native tail-dispatch entry executes the same
+source kernel and is checked against VIXL and the unsigned C++ oracle.
+
+`TCDispatchRegion` owns ordinary heap data and accepts only slices of the
+compiled-in fixture, never external bytes or files. Its write/seal/dispatch/
+retire phases reject incomplete code, invalid ranges, foreign/expired/stale
+entries, writes or retirement during dispatch, and recursive dispatch. A lease
+keeps storage alive, scope cleanup restores the phase after exceptions, and
+retirement clears the code words. This is a single-thread prototype; no thread
+safety or sandbox for arbitrary machine code is asserted. Thirty-six fixture
+calls check full buffers/guards, checksum, SP and x19-x29; a wrong code identity
+must return the fixture's failure value without touching data.
+
+Local WSL Ubuntu 24.04 / libvixl-dev 5.1.0-3 passes the ninth stage and existing
+stages; the harness is also checked with ASan/UBSan (distribution VIXL itself is
+not instrumented). CI additionally requires native ARM64 comparison, iOS
+linking, and the existing IPA platform/import/identity checks. Physical-device
+stage 9 is pending. Keep `com.sky9662.tcmesadiagnostics` and the existing journal;
+only stage 9 needs a new device run in the absence of a regression. This does
+not alter the game, its import gate, platform protections or Mesa/GLES paths.
+
+ABI reference: [Arm AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst).

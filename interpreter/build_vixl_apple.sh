@@ -29,6 +29,8 @@ for sdk in macosx iphoneos; do
     if [ "$sdk" = macosx ]; then
         xcrun --sdk "$sdk" clang -target "$target" -c "$repo/interpreter/workload.s" -o "$dir/workload.o"
         native+=(-DTC_NATIVE_WORKLOAD "$dir/workload.o")
+        xcrun --sdk "$sdk" clang -target "$target" -c "$repo/interpreter/dispatch_fixture.s" -o "$dir/dispatch-fixture.o"
+        native+=("$dir/dispatch-fixture.o")
     fi
     xcrun --sdk "$sdk" clang++ -target "$target" "${flags[@]}" "${native[@]}" "$repo/interpreter/vixl_reference.cc" "$dir/libvixl.a" -o "$dir/reference"
     xcrun lipo -verify_arch arm64 "$dir/reference"
