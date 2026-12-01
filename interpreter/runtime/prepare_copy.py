@@ -119,6 +119,9 @@ def prepare(source, output, report, trampoline):
     # All five original entry points are redirected to the explicit bridge.
     b.get_symbol('_pthread_jit_write_protect_np').name = '_dlsym'
     b.write(str(output))
+    # LIEF creates a fresh file. Preserve ordinary source permission bits so
+    # a rewritten Mac fixture remains executable; never copy setuid/setgid.
+    output.chmod(source.stat().st_mode & 0o777)
     try:
         result_owner, result = arm_binary(output)
         if bytes(result.get_section('__text').content) != bytes(modified_text): raise ValueError('unplanned original code changes')

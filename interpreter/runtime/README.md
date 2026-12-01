@@ -65,6 +65,13 @@ it through the real framework and verify 36 oracle results. No commercial input
 is provided to CI. The iOS framework is compiled and inspected but cannot be
 executed on Windows. Runtime-kit success alone does not validate a game.
 
+The first runtime CI run 46614237662 compiled both frameworks, passed the core
+tests and rewrote/signed the native fixture, then failed because the fresh LIEF
+output lacked the source executable's permission bits. Preserve ordinary source
+permissions (never setuid/setgid) and require `test -x` before native execution.
+The actual rewritten-fixture run remains mandatory; signing alone cannot pass
+this regression.
+
 Sources: [VIXL 5.1.0](https://github.com/Linaro/vixl/tree/5.1.0),
 [Arm AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst),
 [LIEF Mach-O modification](https://lief.re/doc/stable/tutorials/11_macho_modification.html),
