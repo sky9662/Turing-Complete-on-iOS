@@ -38,3 +38,11 @@ The dedicated Mesa runtime kit workflow reuses the exact SHA-256 verified archiv
 ### JIT integration status
 
 See [JIT source integration boundary](jit/SOURCE-INTEGRATION.md) for the upstream review and remaining developer/API authorization gate. Static audit success is not game execution.
+
+### Build 4 device validation
+
+The user-reported 2026-12-01 diagnostic journal confirms all eight Build 4
+stages passed, including 80 workload cases and three checked timing samples.
+Mean time was 0.044888 s per 262,144 synthetic cell updates, approximately
+5.84 million updates/s. See [Build 4 device results](docs/BUILD4-DEVICE-RESULTS.md)
+for measurements and scope. Game integration remains unresolved.
