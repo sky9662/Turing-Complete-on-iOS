@@ -42,3 +42,89 @@ The app opens a UIKit scene and waits for a stage selection. Use **Run a stage**
 The probe explicitly allocates the default-sized 8 KiB simulated stack with VIXL's ordinary heap allocator and existing guard regions. It checks stack layout and 16-byte alignment, constructs the simulator object on the heap, and verifies the initial simulated SP. The single fixture interprets immutable MUL/RET words before the larger correctness and timing stages. A fixture mismatch reports FAIL. A termination inside the library leaves the last persisted checkpoint. The malloc code-buffer build setting stays enabled and the device probe requests no JIT, callbacks, permissions or executable mappings. VIXL 5.1.0 references: [simulated stack](https://github.com/Linaro/vixl/blob/5.1.0/src/aarch64/simulator-aarch64.h) and [constructor](https://github.com/Linaro/vixl/blob/5.1.0/src/aarch64/simulator-aarch64.cc).
 
 For Turing Complete, treat the device probe as a feasibility test for interpreting generated instructions. A supported no-JIT game build or a documented code-emission and dispatch interface would allow a more direct integration test. Keep the existing game-packaging gate and the already validated Mesa renderer path. The fixed fixtures establish neither game coverage nor real workload performance.
+
+## Build 3 physical-device result, 2026-12-01
+
+User-reported iPhone Duo / iOS 27.2 journal, diagnostic v1.1 Build 3,
+commit bcd3bd776ababd4226511637fdee7457009ac131,
+[Actions run 46161194472](https://github.com/sky9662/macos-on-ios-build/actions/runs/46161194472):
+all six stages PASS without enabling JIT. Decoder, 8 KiB simulated stack,
+simulator construction and single MUL/RET passed; all 2,184 correctness cases
+passed; 10,000 checked MUL/RET calls took 0.001549 s. This establishes the
+fixed-fixture device path only. Build 2's supplied crash report concerned UIKit
+Scene Lifecycle; Build 3 includes the scene delegate and requires no repeat of
+that resolved startup investigation.
+
+## Build 4: synthetic circuit-state workload
+
+Keep stages 1-6 and the persistent journal. Add manual stages 7 (80 workload
+cases) and 8 (three timed samples), diagnostic v1.2 Build 4, same bundle ID
+`com.sky9662.tcmesadiagnostics`. Existing journal history is retained; START
+entries carry the actual build number. On device, select stages 7 and 8 and
+copy the journal. Baseline stages need repeating only for a regression.
+
+`workload.s` is independently authored, with 21 fixed A64 words checked against
+`workload_fixture.h` by `verify_workload.py`. The kernel updates 64-bit cells
+over multiple rounds using loads/stores, XOR, shift, multiplication, ADDS carry,
+conditional/unconditional branches and SUBS loop flags. A separate unsigned
+C++ oracle defines modulo-2^64 behavior. Cases cover 0/1/7/64/256 cells,
+0/1/2/17 rounds and four seeds including zero and UINT64_MAX. The first active
+cell forces the carry path; other cells exercise the non-carry path. Check the
+returned checksum, entire buffer (including untouched suffix and two guards),
+SP and x19-x29. macOS additionally executes the assembly natively against the
+same oracle. Guard checks detect fixture regressions; they are not memory
+access enforcement. No arbitrary instruction input is accepted.
+
+Stage 8 warms the simulator, then runs 16 calls x 256 cells x 64 rounds =
+262,144 cell updates per sample, three samples, validating every output after
+timing. Logs show each sample's seconds, updates/s and ns/update; the final
+duration is the arithmetic mean of the three sample durations. Timing includes
+register setup, simulator dispatch and checksum collection, excludes input
+generation, reference computation, output validation and journal I/O. This is a
+synthetic state-mixing workload, not an extracted game kernel or a measurement
+of playable circuit speed. VIXL directly accesses the fixture-owned host
+buffers; it remains unsuitable as a sandbox for untrusted guest instructions.
+
+Windows local preflight used WSL Ubuntu 24.04 and libvixl-dev 5.1.0-3:
+all eight stages passed, including 80 workload cases and three checked samples.
+One host run measured 0.178533 / 0.190981 / 0.192326 s (mean 0.187280 s),
+roughly 1.36-1.47 million cell updates/s. These are x86-64 host measurements;
+Build 4 physical-device performance remains pending. The original bounded
+subset also passed ASan/UBSan. macOS native comparison and iOS compilation are
+delegated to the existing standard-runner workflow after local preflight.
+
+Local regression found Windows CRLF checkout endings prevented Bash syntax
+checks. `.gitattributes` now requires LF for shell scripts. No Mesa, GLES,
+allocator, entitlement or game packaging gate changes are part of this round.
+
+## Windows integration review, 2026-12-01
+
+Repeated the existing read-only bundle and JIT inventory on the user's local
+macOS ARM64 installation. Reports remain outside the repository. No game
+executables, assets, disassembly, hashes, addresses or private records are
+included in this change. The existing macOS-only JIT import gate still applies;
+static wrapper names and an indirect dispatch candidate do not establish a
+supported API or a callable ABI.
+
+Before an integration can receive generated bytes, obtain a documented or
+developer-supported contract for emitted instruction coverage and code length,
+entry/exit register and stack conventions, data ownership and pointer lifetimes,
+callbacks/indirect calls, thread behavior and code invalidation/reuse. Both
+producer and dispatch sites must participate. No packaged development headers
+or supported interpreter contract were identified in this local review; this
+does not prove that the developer has no such interface. A developer-supported
+non-JIT build or licensed source/allocator interface remains the direct route.
+An independently authored backend is useful for evaluating requirements but
+does not itself connect the commercial binary. Remote execution on a supported
+desktop is an alternative if native integration remains unavailable.
+
+The [official player-projects page](https://turingcomplete.game/player_projects)
+documents leaderboard HTTP/CSV APIs, not an allocator or machine-code dispatch
+contract. The [official contact page](https://turingcomplete.game/contact) is a
+route to request a supported integration; no message was sent by this work.
+
+Build 3 establishes VIXL execution of trusted fixed instructions on stock iOS.
+Build 4's synthetic memory/flags/branch workload measures a wider independent
+kernel. Neither authorizes binary patching, replacing protection APIs, Steam
+changes, nor passing arbitrary game code or host pointers to VIXL. Preserve the
+validated Mesa 25.0.7 / Zink / MoltenVK 1.4.2 / Metal path and GLES fallback.

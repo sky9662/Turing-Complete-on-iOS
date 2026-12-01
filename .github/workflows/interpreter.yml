@@ -67,6 +67,7 @@ jobs:
       - name: Cross-check fixed synthetic instruction fixtures
         run: |
           set -euxo pipefail
+          python3 interpreter/verify_workload.py
           cc -std=c11 -Wall -Wextra -Werror -O2 -c interpreter/arm64_subset.c -o "$RUNNER_TEMP/tc-subset.o"
           c++ -std=c++17 -O2 -DVIXL_INCLUDE_SIMULATOR_AARCH64 $(pkg-config --cflags vixl) -I/usr/include/vixl interpreter/vixl_reference.cc "$RUNNER_TEMP/tc-subset.o" $(pkg-config --libs vixl) -o "$RUNNER_TEMP/tc-vixl-reference"
           timeout 30s "$RUNNER_TEMP/tc-vixl-reference"

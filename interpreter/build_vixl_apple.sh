@@ -5,6 +5,7 @@ out="$2"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 repo="$(cd "$(dirname "$0")/.." && pwd)"
+python3 "$repo/interpreter/verify_workload.py" --clang "$(xcrun --find clang)"
 test -f "$root/LICENCE"
 test -f "$root/src/aarch64/simulator-aarch64.cc"
 flags=(-std=c++17 -O2 -DNDEBUG -DVIXL_INCLUDE_TARGET_A64 -DVIXL_INCLUDE_SIMULATOR_AARCH64 -DVIXL_CODE_BUFFER_MALLOC "-I$root/src")
@@ -22,7 +23,12 @@ for sdk in macosx iphoneos; do
     done
     xcrun --sdk "$sdk" libtool -static -o "$dir/libvixl.a" "${objects[@]}"
     xcrun --sdk "$sdk" clang -target "$target" -std=c11 -O2 -c "$repo/interpreter/arm64_subset.c" -o "$dir/subset.o"
-    xcrun --sdk "$sdk" clang++ -target "$target" "${flags[@]}" "$repo/interpreter/vixl_reference.cc" "$dir/subset.o" "$dir/libvixl.a" -o "$dir/reference"
+    native=()
+    if [ "$sdk" = macosx ]; then
+        xcrun --sdk "$sdk" clang -target "$target" -c "$repo/interpreter/workload.s" -o "$dir/workload.o"
+        native=(-DTC_NATIVE_WORKLOAD "$dir/workload.o")
+    fi
+    xcrun --sdk "$sdk" clang++ -target "$target" "${flags[@]}" "${native[@]}" "$repo/interpreter/vixl_reference.cc" "$dir/subset.o" "$dir/libvixl.a" -o "$dir/reference"
     xcrun lipo -verify_arch arm64 "$dir/reference"
     xcrun vtool -show-build "$dir/reference"
     xcrun nm -u "$dir/reference" > "$dir/imports.txt"

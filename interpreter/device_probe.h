@@ -12,6 +12,8 @@ typedef enum {
     TCProbeSingleInstruction,
     TCProbeFixtures,
     TCProbeBenchmark,
+    TCProbeWorkload,
+    TCProbeWorkloadBenchmark,
     TCProbeStageCount
 } TCProbeStage;
 

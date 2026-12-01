@@ -88,7 +88,8 @@ static int TCPersistCheckpoint(void *context, const char *message) {
     NSMutableArray<UIAction *> *actions = [NSMutableArray new];
     NSArray<NSString *> *stageTitles = @[
         @"1. Decoder", @"2. Stack allocation", @"3. Simulator construction",
-        @"4. Single MUL + RET", @"5. Correctness fixtures", @"6. 10,000-call benchmark"
+        @"4. Single MUL + RET", @"5. Correctness fixtures", @"6. 10,000-call benchmark",
+        @"7. Circuit-state workload", @"8. Cell-update benchmark"
     ];
     __weak TCProbeViewController *weakSelf = self;
     for (NSUInteger i = 0; i < stageTitles.count; ++i) {
@@ -166,7 +167,7 @@ static int TCPersistCheckpoint(void *context, const char *message) {
             double seconds = 0;
             const char *failure = tc_vixl_run_stage(stage, TCPersistCheckpoint, (__bridge void *)journal, &seconds);
             NSString *summary = failure ? [NSString stringWithFormat:@"FAIL · %s", failure] : @"PASS";
-            if (!failure && stage == TCProbeBenchmark) {
+            if (!failure && (stage == TCProbeBenchmark || stage == TCProbeWorkloadBenchmark)) {
                 summary = [NSString stringWithFormat:@"PASS · %.6f s", seconds];
             }
             if ([journal append:[NSString stringWithFormat:@"END %@ · %@ · %@", attempt, title, summary]]) {

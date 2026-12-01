@@ -1,6 +1,7 @@
 // Fixed, independently authored fixtures only. VIXL is an instruction
 // simulator, not a sandbox for untrusted guest code. Never accept an input file.
 #include "device_probe.h"
+#include "workload_fixture.h"
 
 #include <chrono>
 #include <cstdint>
@@ -30,6 +31,8 @@ const char *tc_vixl_stage_title(TCProbeStage stage) {
         case TCProbeSingleInstruction: return "Single MUL + RET";
         case TCProbeFixtures: return "Correctness fixtures";
         case TCProbeBenchmark: return "10,000-call benchmark";
+        case TCProbeWorkload: return "Circuit-state workload correctness";
+        case TCProbeWorkloadBenchmark: return "262,144 cell-update benchmark";
         default: return "Unknown stage";
     }
 }
@@ -90,6 +93,97 @@ static const char *run_fixtures(Simulator &sim, TCProbeCheckpoint checkpoint, vo
     return nullptr;
 }
 
+#ifdef TC_NATIVE_WORKLOAD
+extern "C" uint64_t tc_workload(uint64_t *, uint64_t, uint64_t, uint64_t);
+#endif
+
+static uint64_t run_workload(Simulator &sim, TCWorkloadData &data,
+                             size_t count, uint64_t rounds, uint64_t seed) {
+    // VIXL directly accesses host data here. Only our fixed trusted kernel
+    // receives a pointer to its own live buffer; this is not guest confinement.
+    sim.WriteXRegister(0, reinterpret_cast<uintptr_t>(data.data() + 1));
+    sim.WriteXRegister(1, count);
+    sim.WriteXRegister(2, rounds);
+    sim.WriteXRegister(3, seed);
+    sim.RunFrom(reinterpret_cast<const Instruction *>(tc_workload_words));
+    return static_cast<uint64_t>(sim.ReadXRegister(0));
+}
+
+static const char *check_workload(Simulator &sim, TCProbeCheckpoint checkpoint,
+                                 void *context) {
+    if (!checkpoint(context, "Checking 80 workload cases: full buffers, guards, checksum, preserved registers/SP")) {
+        return "Log write failed";
+    }
+    const auto sp = sim.ReadXRegister(31, Reg31IsStackPointer);
+    for (const size_t count : {size_t(0), size_t(1), size_t(7), size_t(64), tc_workload_cells}) {
+        for (const uint64_t rounds : {UINT64_C(0), UINT64_C(1), UINT64_C(2), UINT64_C(17)}) {
+            for (const uint64_t seed : {UINT64_C(0), UINT64_C(1), UINT64_MAX, UINT64_C(0x123456789abcdef)}) {
+                auto actual = tc_workload_input(seed);
+                auto expected = actual;
+                const auto sum = tc_workload_oracle(expected.data() + 1, count, rounds, seed);
+                for (int reg = 19; reg <= 29; ++reg) sim.WriteXRegister(reg, 0x12340000 + reg);
+                if (run_workload(sim, actual, count, rounds, seed) != sum || actual != expected) {
+                    return "Workload memory, guard or checksum mismatch";
+                }
+                if (sim.ReadXRegister(31, Reg31IsStackPointer) != sp) return "Workload changed SP";
+                for (int reg = 19; reg <= 29; ++reg) {
+                    if (sim.ReadXRegister(reg) != 0x12340000 + reg) return "Workload changed a preserved register";
+                }
+#ifdef TC_NATIVE_WORKLOAD
+                auto native = tc_workload_input(seed);
+                if (tc_workload(native.data() + 1, count, rounds, seed) != sum || native != expected) {
+                    return "Native ARM64 workload disagrees with oracle";
+                }
+#endif
+            }
+        }
+    }
+    return nullptr;
+}
+
+static const char *benchmark_workload(Simulator &sim, TCProbeCheckpoint checkpoint,
+                                     void *context, double *seconds) {
+    // Prepare all input and expected state outside the timed interval. Check
+    // every byte after timing. Report all samples instead of selecting the best.
+    if (const char *failure = check_workload(sim, checkpoint, context)) return failure;
+    if (!checkpoint(context, "Warm-up: 256 cells x 64 rounds; timing 16 calls/sample, 3 samples; setup/oracle/checks excluded")) {
+        return "Log write failed";
+    }
+    auto warmup = tc_workload_input(1);
+    run_workload(sim, warmup, tc_workload_cells, tc_workload_rounds, 1);
+    double total = 0;
+    for (size_t sample = 0; sample < 3; ++sample) {
+        using Batch = std::array<TCWorkloadData, tc_workload_calls>;
+        auto actual = std::make_unique<Batch>();
+        auto expected = std::make_unique<Batch>();
+        std::array<uint64_t, tc_workload_calls> sums{}, results{};
+        for (size_t call = 0; call < tc_workload_calls; ++call) {
+            const uint64_t seed = 1 + 2 * (call + sample * tc_workload_calls);
+            (*actual)[call] = tc_workload_input(seed);
+            (*expected)[call] = (*actual)[call];
+            sums[call] = tc_workload_oracle((*expected)[call].data() + 1,
+                tc_workload_cells, tc_workload_rounds, seed);
+        }
+        const auto start = std::chrono::steady_clock::now();
+        for (size_t call = 0; call < tc_workload_calls; ++call) {
+            results[call] = run_workload(sim, (*actual)[call], tc_workload_cells,
+                tc_workload_rounds, 1 + 2 * (call + sample * tc_workload_calls));
+        }
+        const double elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        if (*actual != *expected || results != sums) return "Timed workload mismatch";
+        if (elapsed <= 0) return "Workload timer did not advance";
+        total += elapsed;
+        char message[256];
+        constexpr uint64_t updates = tc_workload_cells * tc_workload_rounds * tc_workload_calls;
+        std::snprintf(message, sizeof(message), "Sample %zu: %llu cell updates in %.6f s; %.0f updates/s; %.1f ns/update; all buffers/guards PASS",
+            sample + 1, static_cast<unsigned long long>(updates), elapsed,
+            updates / elapsed, elapsed * 1e9 / updates);
+        if (!checkpoint(context, message)) return "Log write failed";
+    }
+    *seconds = total / 3;
+    return nullptr;
+}
+
 const char *tc_vixl_run_stage(TCProbeStage stage, TCProbeCheckpoint checkpoint,
                               void *context, double *seconds) {
     if (stage < TCProbeDecoder || stage >= TCProbeStageCount) return "Unknown stage";
@@ -147,6 +241,10 @@ const char *tc_vixl_run_stage(TCProbeStage stage, TCProbeCheckpoint checkpoint,
                 }
             }
             *seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        } else if (stage == TCProbeWorkload) {
+            failure = check_workload(*sim, checkpoint, context);
+        } else if (stage == TCProbeWorkloadBenchmark) {
+            failure = benchmark_workload(*sim, checkpoint, context, seconds);
         }
         if (failure && !checkpoint(context, failure)) return "Log write failed";
         if (!checkpoint(context, "Destroying VIXL simulator")) return "Log write failed";
@@ -176,6 +274,7 @@ int main() {
         }
         std::printf("PASS: %s\n", tc_vixl_stage_title(current));
         if (current == TCProbeBenchmark) std::printf("10000 fixed calls: %.6f s\n", seconds);
+        if (current == TCProbeWorkloadBenchmark) std::printf("262144 cell updates/sample, mean of 3: %.6f s\n", seconds);
     }
     return 0;
 }

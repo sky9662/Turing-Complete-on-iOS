@@ -1,0 +1,2 @@
+# Shell scripts must also run directly from Windows checkouts under WSL.
+*.sh text eol=lf
