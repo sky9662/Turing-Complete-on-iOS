@@ -23,12 +23,14 @@ for sdk in macosx iphoneos; do
     done
     xcrun --sdk "$sdk" libtool -static -o "$dir/libvixl.a" "${objects[@]}"
     xcrun --sdk "$sdk" clang -target "$target" -std=c11 -O2 -c "$repo/interpreter/arm64_subset.c" -o "$dir/subset.o"
-    native=()
+    # Bash 3.2 on Apple runners treats empty arrays as unset under set -u.
+    # Keep a required input in this array on both SDK paths.
+    native=("$dir/subset.o")
     if [ "$sdk" = macosx ]; then
         xcrun --sdk "$sdk" clang -target "$target" -c "$repo/interpreter/workload.s" -o "$dir/workload.o"
-        native=(-DTC_NATIVE_WORKLOAD "$dir/workload.o")
+        native+=(-DTC_NATIVE_WORKLOAD "$dir/workload.o")
     fi
-    xcrun --sdk "$sdk" clang++ -target "$target" "${flags[@]}" "${native[@]}" "$repo/interpreter/vixl_reference.cc" "$dir/subset.o" "$dir/libvixl.a" -o "$dir/reference"
+    xcrun --sdk "$sdk" clang++ -target "$target" "${flags[@]}" "${native[@]}" "$repo/interpreter/vixl_reference.cc" "$dir/libvixl.a" -o "$dir/reference"
     xcrun lipo -verify_arch arm64 "$dir/reference"
     xcrun vtool -show-build "$dir/reference"
     xcrun nm -u "$dir/reference" > "$dir/imports.txt"

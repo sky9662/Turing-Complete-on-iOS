@@ -128,3 +128,17 @@ Build 4's synthetic memory/flags/branch workload measures a wider independent
 kernel. Neither authorizes binary patching, replacing protection APIs, Steam
 changes, nor passing arbitrary game code or host pointers to VIXL. Preserve the
 validated Mesa 25.0.7 / Zink / MoltenVK 1.4.2 / Metal path and GLES fallback.
+
+## Build 4 CI correction: Apple Bash arrays
+
+[Run 46602686247](https://github.com/sky9662/macos-on-ios-build/actions/runs/46602686247)
+passed portable, Apple subset and Linux VIXL checks. The VIXL Apple job verified
+all 21 instruction words and passed the macOS native/VIXL workload comparison,
+then failed while linking the iOS reference with `native[@]: unbound variable`.
+Apple runner Bash 3.2 treats an empty array as unset under `set -u`; Linux Bash
+preflight did not expose this behavior. Keep the required subset object in the
+link-input array for both SDKs and append the native assembly object/define only
+on macOS. Retain strict mode. The existing two-SDK build is the regression:
+macOS executes the native comparison and iOS must complete reference linking
+before packaging. No change to target, dependency version or executable-memory
+policy is needed.
