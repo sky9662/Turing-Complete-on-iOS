@@ -1,6 +1,6 @@
 # macOS-on-iOS compatibility builds
 
-Public, source-only build project for independently authored ARM64 iOS compatibility probes and local conversion tools. This is not a distribution of Turing Complete or any other commercial game. The unsigned IPA releases contain diagnostic applications only; signing and any device pairing take place locally. The game allocator is not integrated, and preparation success does not establish JIT execution.
+Public, source-only build project for independently authored ARM64 iOS compatibility probes and local conversion tools. This is not a distribution of Turing Complete or any other commercial game. Public IPAs contain diagnostic applications only; signing and any device pairing take place locally. An experimental interpreter bridge has passed an end-to-end rewritten native fixture and has been assembled with an authorized local game copy. Actual game execution remains unverified; preparation success does not establish host JIT execution.
 
 ## CI
 
@@ -37,7 +37,7 @@ The dedicated Mesa runtime kit workflow reuses the exact SHA-256 verified archiv
 
 ### JIT integration status
 
-See [JIT source integration boundary](jit/SOURCE-INTEGRATION.md) for the upstream review and remaining developer/API authorization gate. Static audit success is not game execution.
+See [JIT source integration boundary](jit/SOURCE-INTEGRATION.md) for the original native-JIT API investigation, and [interpreter runtime](interpreter/runtime/README.md) for the experimental non-JIT local-copy bridge. Static audit success is not game execution.
 
 ### Build 4 device validation
 
@@ -46,3 +46,9 @@ stages passed, including 80 workload cases and three checked timing samples.
 Mean time was 0.044888 s per 262,144 synthetic cell updates, approximately
 5.84 million updates/s. See [Build 4 device results](docs/BUILD4-DEVICE-RESULTS.md)
 for measurements and scope. Game integration remains unresolved.
+
+### Experimental interpreter runtime
+
+[Runtime integration status](docs/INTERPRETER-RUNTIME.md) records the source-only
+framework build and rewritten ARM64 native fixture validation. The actual game
+copy and its test IPA remain local and require valid signing and device testing.
