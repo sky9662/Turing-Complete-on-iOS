@@ -125,6 +125,18 @@ jobs:
           set -euxo pipefail
           bash -n interpreter/package_device_probe.sh
           bash interpreter/package_device_probe.sh "$RUNNER_TEMP/vixl-source" "$RUNNER_TEMP/vixl-apple" "$RUNNER_TEMP/vixl-device"
+      - name: Build source-only bridge and execute rewritten native ARM64 fixture
+        run: |
+          set -euxo pipefail
+          bash -n interpreter/runtime/build_apple.sh
+          bash interpreter/runtime/build_apple.sh "$RUNNER_TEMP/vixl-source" "$RUNNER_TEMP/vixl-apple" "$RUNNER_TEMP/tci-runtime"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tci-runtime-kit
+          path: |
+            ${{ runner.temp }}/tci-runtime/TCIRuntimeKit.zip
+            ${{ runner.temp }}/tci-runtime/TCIRuntimeKit.zip.sha256
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: tc-vixl-device-probe
@@ -144,6 +156,10 @@ jobs:
         with:
           name: tc-vixl-device-probe
           path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: tci-runtime-kit
+          path: release
       - name: Publish direct unsigned diagnostic IPA
         env:
           GH_TOKEN: ${{ github.token }}
@@ -153,4 +169,5 @@ jobs:
           set -euxo pipefail
           test "$GH_REPO" = sky9662/macos-on-ios-build
           (cd release && sha256sum -c tc-vixl-probe.ipa.sha256 && unzip -tq tc-vixl-probe.ipa)
-          gh release create "$TAG" release/tc-vixl-probe.ipa release/tc-vixl-probe.ipa.sha256 --target "$GITHUB_SHA" --title "VIXL device diagnostics $TAG" --notes "Unsigned UIKit diagnostic with manual fixed A64 interpreter stages and a local persistent journal. No JIT requested. Device results pending." --prerelease
+          (cd release && sha256sum -c TCIRuntimeKit.zip.sha256 && unzip -tq TCIRuntimeKit.zip)
+          gh release create "$TAG" release/tc-vixl-probe.ipa release/tc-vixl-probe.ipa.sha256 release/TCIRuntimeKit.zip release/TCIRuntimeKit.zip.sha256 --target "$GITHUB_SHA" --title "VIXL diagnostics and source runtime $TAG" --notes "Unsigned UIKit diagnostic and independently authored interpreter bridge runtime kit. Native rewritten synthetic fixture checked in CI. No game content, host JIT, credentials or signing profiles. Actual game execution remains unverified." --prerelease

@@ -1,0 +1,71 @@
+# Interpreter runtime bridge
+
+This source-only experimental runtime connects explicit allocator, phase and
+dispatch operations to VIXL 5.1.0 using ordinary heap data. It contains no game
+content. Local modifications to independently owned copies require the user's
+authorization; the current project session has authorized local copies only,
+with original files retained and no DRM, Steam or platform-security changes.
+
+## Runtime behavior
+
+`TCIEnter` receives an 800-byte native register frame and an operation selector.
+Allocation returns aligned zeroed data, with 128 MiB per arena and 256 MiB total
+limits. Persistent allocations are keyed by the calling adapter's identity.
+The phase transition records a writable or sealed code range. Invocation
+requires a registered, aligned entry inside that range, including interior
+entries in a larger allocation. Retirement checks the original base and size.
+
+VIXL uses a separate 64 KiB guest stack. Integer/vector entry state and NZCV/FPCR
+are transferred; native SP, LR, platform register and callee-saved registers
+are preserved or checked. The initial implementation preserves native FPSR;
+full floating-point exception status compatibility is not established.
+Execution is stepped with a fixed instruction budget. Code transfers outside
+the committed range, exception/system instructions (except NOP), reserved,
+unallocated and unimplemented decoder categories are rejected. The native
+adapter terminates on an error instead of returning partially updated state.
+Other unsupported VIXL behavior may still terminate the process.
+
+This interprets trusted application-generated instructions, not arbitrary
+downloaded code. PC bounds and phase checks do not confine data memory accesses
+or prevent writes through a retained native alias. Callbacks into host code,
+cross-arena branches, arbitrary threading, FPSR behavior and complete emitted
+instruction coverage remain to be validated. Failures are journaled in the
+app's Documents/TCI.log without instruction bytes or raw pointers.
+
+## Static native adapters
+
+`trampoline.s` saves native integer/vector/system state, resolves the real
+`TCIEnter` export through dlsym, calls the bridge, and restores the resulting
+frame. It is installed as static signed executable content, never host JIT.
+The original platform JIT import slot is repurposed for real two-argument dlsym
+resolution after all five relevant wrappers are redirected. No dummy JIT
+export, permission-changing API, pairing record or entitlement is supplied.
+
+`prepare_copy.py` uses LIEF 1.0.0 to add a static section and a dependency on
+TCI.framework, rebuild chained fixups and redirect five entry instructions.
+It refuses encrypted input and existing output paths. Source hashes must remain
+unchanged, original text must match except for the five four-byte entry patches,
+original import stubs must be unchanged, and the import set may only replace
+the legacy JIT import with dlsym. Reports and modified binaries stay outside
+the source repository. Outputs are unsigned and require valid local signing.
+This is an experimental local conversion tool, not evidence of game execution.
+
+## Validation
+
+The portable core test compares 36 independently authored offset-entry calls
+against a C++ oracle, checks native frame preservation and exercises invalid
+lifecycle requests, external/system/reserved transfers, changed callee state
+and an infinite loop bounded by the instruction budget. A reserved instruction
+initially reached VIXL's abort path; the regression now requires an earlier
+decoder guard to reject that category.
+
+The Apple build must also rewrite an independently authored ARM64 Mach-O
+fixture, sign it with a development ad hoc signature on the Mac runner, execute
+it through the real framework and verify 36 oracle results. No commercial input
+is provided to CI. The iOS framework is compiled and inspected but cannot be
+executed on Windows. Runtime-kit success alone does not validate a game.
+
+Sources: [VIXL 5.1.0](https://github.com/Linaro/vixl/tree/5.1.0),
+[Arm AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst),
+[LIEF Mach-O modification](https://lief.re/doc/stable/tutorials/11_macho_modification.html),
+[Apple dlsym](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/dlsym.3.html).

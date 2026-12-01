@@ -1,0 +1,54 @@
+#!/bin/bash
+set -euo pipefail
+root="$(cd "$1" && pwd)"
+libraries="$(cd "$2" && pwd)"
+mkdir -p "$3"
+out="$(cd "$3" && pwd)"
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
+flags=(-std=c++17 -O2 -DNDEBUG -DVIXL_INCLUDE_TARGET_A64 -DVIXL_INCLUDE_SIMULATOR_AARCH64 -DVIXL_CODE_BUFFER_MALLOC "-I$root/src")
+xcrun clang -target aarch64-none-elf -c "$repo/interpreter/runtime/trampoline.s" -o "$out/trampoline.o"
+for sdk in macosx iphoneos; do
+    if [ "$sdk" = macosx ]; then target=arm64-apple-macos14.0; else target=arm64-apple-ios17.0; fi
+    fw="$out/$sdk/TCI.framework"
+    mkdir -p "$fw"
+    xcrun --sdk "$sdk" clang++ -target "$target" "${flags[@]}" -dynamiclib "$repo/interpreter/runtime/bridge.cc" "$libraries/$sdk/libvixl.a" -Wl,-exported_symbol,_TCIEnter -install_name @rpath/TCI.framework/TCI -o "$fw/TCI"
+    cat > "$fw/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.sky9662.tci</string>
+<key>CFBundleExecutable</key><string>TCI</string>
+<key>CFBundlePackageType</key><string>FMWK</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleShortVersionString</key><string>0.1</string>
+</dict></plist>
+PLIST
+    cp "$root/LICENCE" "$fw/VIXL-LICENCE"
+    xcrun lipo -verify_arch arm64 "$fw/TCI"
+    xcrun nm -gUj "$fw/TCI" | grep -Fx _TCIEnter
+    xcrun nm -u "$fw/TCI" > "$out/$sdk/imports.txt"
+    if grep -E 'pthread_jit_write|mprotect|mach_vm_protect' "$out/$sdk/imports.txt"; then exit 1; fi
+    if [ "$sdk" = iphoneos ]; then xcrun vtool -show-build "$fw/TCI" | grep -i 'platform IOS'; fi
+done
+# Test the core, including rejected control transfers and bounded loops.
+xcrun --sdk macosx clang++ -target arm64-apple-macos14.0 "${flags[@]}" -DTCI_TEST -DTCI_INSTRUCTION_BUDGET=1000000 "$repo/interpreter/runtime/bridge.cc" "$repo/interpreter/runtime/test_bridge.cc" "$libraries/macosx/libvixl.a" -o "$out/core-test"
+"$out/core-test"
+python3 -m venv "$out/python"
+"$out/python/bin/python" -m pip install --disable-pip-version-check lief==1.0.0
+# Native executable and wrappers are independent source; no commercial input.
+fixture="$out/native-fixture"
+mkdir -p "$fixture/Frameworks"
+cp -R "$out/macosx/TCI.framework" "$fixture/Frameworks/"
+xcrun --sdk macosx clang -target arm64-apple-macos14.0 -O0 -include stdlib.h -c "$repo/interpreter/runtime/fixture_wrappers.c" -o "$fixture/wrappers.o"
+xcrun --sdk macosx clang++ -target arm64-apple-macos14.0 -std=c++17 -O2 "$repo/interpreter/runtime/fixture_main.cc" "$fixture/wrappers.o" -Wl,-export_dynamic -Wl,-fixup_chains -o "$fixture/original"
+"$out/python/bin/python" "$repo/interpreter/runtime/prepare_copy.py" "$fixture/original" --output "$fixture/patched" --report "$fixture/audit.json" --trampoline "$out/trampoline.o"
+codesign --force --sign - "$fixture/Frameworks/TCI.framework/TCI"
+codesign --force --sign - "$fixture/patched"
+codesign --verify --strict "$fixture/patched"
+"$fixture/patched"
+kit="$out/TCIRuntimeKit"
+mkdir -p "$kit"
+cp -R "$out/iphoneos/TCI.framework" "$kit/"
+cp "$out/trampoline.o" "$repo/interpreter/runtime/prepare_copy.py" "$repo/scripts/tc_windows.py" "$kit/"
+cp "$repo/interpreter/runtime/README.md" "$kit/README.md"
+(cd "$out" && zip -qr TCIRuntimeKit.zip TCIRuntimeKit && shasum -a 256 TCIRuntimeKit.zip > TCIRuntimeKit.zip.sha256)

@@ -1,0 +1,210 @@
+#include "bridge.h"
+#include <cstdlib>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <sys/stat.h>
+#include "aarch64/simulator-aarch64.h"
+
+using namespace vixl::aarch64;
+namespace {
+constexpr uint64_t max_arena = 128 * 1024 * 1024;
+constexpr uint64_t max_total = 256 * 1024 * 1024;
+#ifndef TCI_INSTRUCTION_BUDGET
+#define TCI_INSTRUCTION_BUDGET 100000000
+#endif
+constexpr uint64_t instruction_budget = TCI_INSTRUCTION_BUDGET;
+enum class Phase { Writing, Sealed };
+struct Region {
+    std::unique_ptr<unsigned char, decltype(&std::free)> data{nullptr, std::free};
+    uint64_t size = 0, committed_begin = 0, committed_size = 0;
+    Phase phase = Phase::Writing;
+};
+std::mutex registry_mutex;
+std::unordered_map<uintptr_t, Region> regions;
+std::unordered_map<uint64_t, uintptr_t> persistent;
+uint64_t total = 0;
+
+void log(const char *message, uint64_t amount = 0) {
+#ifndef TCI_TEST
+    const char *home = std::getenv("HOME");
+    if (home) {
+        const std::string directory = std::string(home) + "/Documents";
+        mkdir(directory.c_str(), 0700);
+        const std::string path = directory + "/TCI.log";
+        if (FILE *file = std::fopen(path.c_str(), "a")) {
+            std::fprintf(file, "%s %llu\n", message, static_cast<unsigned long long>(amount));
+            std::fflush(file);
+            std::fclose(file);
+        }
+    }
+#else
+    (void)message; (void)amount;
+#endif
+}
+
+[[noreturn]] void reject(const char *why) { throw why; }
+
+class CheckedSimulator : public Simulator {
+public:
+    CheckedSimulator(Decoder *decoder, SimStack::Allocated stack)
+        : Simulator(decoder, stdout, std::move(stack)) {}
+    VIXL_NO_RETURN void VisitUnallocated(const Instruction *) override { reject("unallocated_instruction"); }
+    VIXL_NO_RETURN void VisitUnimplemented(const Instruction *) override { reject("unimplemented_instruction"); }
+    void VisitReserved(const Instruction *) override { reject("reserved_instruction"); }
+};
+
+class OpcodeGuard : public DecoderVisitorWithDefaults {
+public:
+    void VisitUnallocated(const Instruction *) override { reject("unallocated_instruction"); }
+    void VisitUnimplemented(const Instruction *) override { reject("unimplemented_instruction"); }
+    void VisitReserved(const Instruction *) override { reject("reserved_instruction"); }
+};
+
+Region &containing(uintptr_t address, uint64_t size) {
+    if (!size) reject("empty_range");
+    for (auto &item : regions) {
+        const auto base = item.first;
+        auto &region = item.second;
+        if (address >= base && address - base <= region.size && size <= region.size - (address - base)) return region;
+    }
+    reject("unowned_range");
+}
+
+uintptr_t allocate(uint64_t size) {
+    if (!size || size > max_arena || size > max_total - total) reject("allocation_limit");
+    Region region;
+    region.data.reset(static_cast<unsigned char *>(std::calloc(1, static_cast<size_t>(size))));
+    if (!region.data) reject("allocation_failed");
+    region.size = size;
+    const uintptr_t base = reinterpret_cast<uintptr_t>(region.data.get());
+    if (base % 16) reject("allocation_alignment");
+    regions.emplace(base, std::move(region));
+    total += size;
+    log("allocate", size);
+    return base;
+}
+
+void invoke(TCIFrame &frame) {
+    const uintptr_t entry = frame.x[0];
+    if (entry % 4) reject("unaligned_entry");
+    Region &region = containing(entry, 4);
+    const uintptr_t base = reinterpret_cast<uintptr_t>(region.data.get());
+    if (region.phase != Phase::Sealed || entry - base < region.committed_begin ||
+        entry - base - region.committed_begin > region.committed_size - 4) reject("unsealed_entry");
+    auto decoder = std::make_unique<Decoder>();
+    OpcodeGuard opcode_guard;
+    auto sim = std::make_unique<CheckedSimulator>(decoder.get(), SimStack(64 * 1024).Allocate());
+    decoder->PrependVisitor(&opcode_guard);
+    const auto stack = sim->ReadXRegister(31, Reg31IsStackPointer);
+    for (unsigned reg = 0; reg < 30; ++reg) sim->WriteXRegister(reg, frame.x[reg]);
+    sim->WriteXRegister(30, reinterpret_cast<uintptr_t>(Simulator::kEndOfSimAddress));
+    for (unsigned reg = 0; reg < 32; ++reg) {
+        Simulator::qreg_t value;
+        std::memcpy(&value, frame.q[reg], sizeof(value));
+        sim->WriteVRegister(reg, value);
+    }
+    sim->ReadNzcv().SetRawValue(static_cast<uint32_t>(frame.nzcv));
+    sim->ReadFpcr().SetRawValue(static_cast<uint32_t>(frame.fpcr));
+    sim->WritePc(reinterpret_cast<const Instruction *>(entry));
+    uint64_t steps = 0;
+    for (; sim->ReadPc() != Simulator::kEndOfSimAddress; ++steps) {
+        const uintptr_t pc = reinterpret_cast<uintptr_t>(sim->ReadPc());
+        const uintptr_t start = base + region.committed_begin;
+        if (steps == instruction_budget) reject("instruction_budget");
+        if (pc % 4 || pc < start || pc - start > region.committed_size - 4) reject("external_code_transfer");
+        uint32_t word;
+        std::memcpy(&word, reinterpret_cast<const void *>(pc), sizeof(word));
+        // Prevent simulator pseudo-host calls and privileged/system operations.
+        // NOP is permitted; other system instructions require explicit review.
+        if ((word & 0xff000000u) == 0xd4000000u ||
+            ((word & 0xff000000u) == 0xd5000000u && word != 0xd503201fu)) reject("system_instruction");
+        sim->ExecuteInstruction();
+    }
+    if (sim->ReadXRegister(31, Reg31IsStackPointer) != stack) reject("guest_stack_not_restored");
+    for (unsigned reg = 18; reg <= 29; ++reg) {
+        if (static_cast<uint64_t>(sim->ReadXRegister(reg)) != frame.x[reg]) reject("preserved_register_changed");
+    }
+    // Caller-saved registers are returned; the host's platform register, LR
+    // and stack are preserved. SIMD callee-save checking covers D8-D15.
+    for (unsigned reg = 8; reg <= 15; ++reg) {
+        const auto value = sim->ReadVRegister<Simulator::qreg_t>(reg);
+        if (std::memcmp(&value, frame.q[reg], 8)) reject("preserved_vector_changed");
+    }
+    for (unsigned reg = 0; reg < 18; ++reg) frame.x[reg] = static_cast<uint64_t>(sim->ReadXRegister(reg));
+    for (unsigned reg = 0; reg < 32; ++reg) {
+        const auto value = sim->ReadVRegister<Simulator::qreg_t>(reg);
+        std::memcpy(frame.q[reg], &value, sizeof(value));
+    }
+    frame.nzcv = sim->ReadNzcv().GetRawValue();
+    frame.fpcr = sim->ReadFpcr().GetRawValue();
+    log("invoke_steps", steps);
+}
+}
+
+extern "C" __attribute__((visibility("default"))) int TCIEnter(TCIFrame *frame, uint32_t operation, uint64_t owner) {
+    if (!frame) return 1;
+    try {
+        std::lock_guard<std::mutex> lock(registry_mutex);
+        switch (operation) {
+        case TCIAllocate:
+            frame->x[0] = allocate(frame->x[0]);
+            break;
+        case TCIPersistent: {
+            if (!owner) reject("missing_owner");
+            const auto existing = persistent.find(owner);
+            if (existing != persistent.end()) {
+                if (regions.at(existing->second).size != frame->x[0]) reject("persistent_size_changed");
+                frame->x[0] = existing->second;
+            } else {
+                const auto base = allocate(frame->x[0]);
+                try { persistent.emplace(owner, base); }
+                catch (...) { total -= regions.at(base).size; regions.erase(base); throw; }
+                frame->x[0] = base;
+            }
+            break;
+        }
+        case TCITransition: {
+            const uintptr_t address = frame->x[0];
+            const uint64_t size = frame->x[1], sealed = frame->x[2];
+            if (sealed > 1) reject("invalid_phase");
+            Region &region = containing(address, size);
+            if (sealed) {
+                if (size < 4 || size % 4 || address % 4) reject("unaligned_code_range");
+                region.committed_begin = address - reinterpret_cast<uintptr_t>(region.data.get());
+                region.committed_size = size;
+                region.phase = Phase::Sealed;
+            } else region.phase = Phase::Writing;
+            log(sealed ? "seal" : "write", size);
+            break;
+        }
+        case TCIInvoke:
+            invoke(*frame);
+            break;
+        case TCIFree: {
+            const auto found = regions.find(frame->x[0]);
+            if (found == regions.end() || found->second.size != frame->x[1]) reject("invalid_free");
+            for (const auto &item : persistent) if (item.second == found->first) reject("persistent_free");
+            total -= found->second.size;
+            std::memset(found->second.data.get(), 0, static_cast<size_t>(found->second.size));
+            regions.erase(found);
+            frame->x[0] = 0;
+            log("free");
+            break;
+        }
+        default: reject("unknown_operation");
+        }
+        return 0;
+    } catch (const char *why) {
+        log(why);
+#ifdef TCI_TEST
+        std::fprintf(stderr, "Expected/reported bridge rejection: %s\n", why);
+#endif
+    }
+    catch (const std::exception &) { log("bridge_exception"); }
+    catch (...) { log("unknown_exception"); }
+    return 1;
+}
