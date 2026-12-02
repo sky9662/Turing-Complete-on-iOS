@@ -124,6 +124,26 @@ void handle_thread_exit_callback(CheckedSimulator &sim, uint32_t previous_word) 
     throw ThreadExit{reinterpret_cast<void *>(sim.ReadXRegister(0))};
 }
 
+bool handle_clock_callback(CheckedSimulator &sim, uint32_t previous_word) {
+    if ((previous_word & 0xfffffc1f) != 0xd63f0000) return false;
+    const auto pc = reinterpret_cast<const void *>(sim.ReadPc());
+    Dl_info info {};
+    if (!dladdr(pc, &info) || info.dli_saddr != pc || !info.dli_sname ||
+        std::strcmp(info.dli_sname, "wrap_clock_gettime") != 0) return false;
+    // The zero-argument entry reads CLOCK_REALTIME into a local timespec and
+    // returns seconds * 1e9 + nanoseconds modulo 2^64. No guest pointer or
+    // guest-selected clock ID is passed to the host API.
+    timespec value {};
+    if (clock_gettime(CLOCK_REALTIME, &value) != 0) reject("realtime_clock_failed");
+    const uint64_t nanoseconds = static_cast<uint64_t>(value.tv_sec) * UINT64_C(1000000000)
+        + static_cast<uint64_t>(value.tv_nsec);
+    sim.WriteXRegister(0, nanoseconds);
+    sim.WritePc(reinterpret_cast<const Instruction *>(sim.ReadXRegister(30)));
+    static thread_local bool recorded = false;
+    if (!recorded) { log("callback_realtime_clock"); recorded = true; }
+    return true;
+}
+
 Region &containing(uintptr_t address, uint64_t size) {
     if (!size) reject("empty_range");
     for (auto &item : regions) {
@@ -182,6 +202,7 @@ void invoke(TCIFrame &frame) {
         if (steps == instruction_budget) reject("instruction_budget");
         if (pc % 4 || pc < start || pc - start > region.committed_size - 4) {
             if (handle_sleep_callback(*sim, previous_word)) continue;
+            if (handle_clock_callback(*sim, previous_word)) continue;
             handle_thread_exit_callback(*sim, previous_word);
             log("external_transfer_steps", steps);
             if ((previous_word & 0xfffffc1f) == 0xd63f0000)

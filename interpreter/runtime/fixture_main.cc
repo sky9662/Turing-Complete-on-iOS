@@ -1,8 +1,10 @@
 #include "../dispatch_fixture.h"
 #include "../workload_fixture.h"
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <pthread.h>
+#include <time.h>
 
 extern "C" {
 void *c_get_memory(size_t);
@@ -14,6 +16,12 @@ int fixture_stack_size(pthread_attr_t *);
 }
 extern "C" __attribute__((noinline, visibility("default"), noreturn))
 void wrap_pthread_exit(void *value) { pthread_exit(value); }
+extern "C" __attribute__((noinline, visibility("default")))
+uint64_t wrap_clock_gettime() {
+    timespec value{};
+    if (clock_gettime(CLOCK_REALTIME,&value)!=0) std::abort();
+    return static_cast<uint64_t>(value.tv_sec)*UINT64_C(1000000000)+value.tv_nsec;
+}
 int main() {
     pthread_attr_t attributes;
     size_t stack_size = 0;
@@ -43,6 +51,16 @@ int main() {
         }
     }
     if (c_free_memory(allocation, size) != 0) return 1;
+    const uint32_t clock_words[] = {0xa9bf7bfdu,0x910003fdu,0xd63f0080u,0xa8c17bfdu,0xd65f03c0u};
+    void *clock_code = c_get_memory(sizeof(clock_words));
+    if (!clock_code) return 1;
+    std::memcpy(clock_code,clock_words,sizeof(clock_words));
+    c_set_protection(clock_code,sizeof(clock_words),1);
+    const uint64_t before = wrap_clock_gettime();
+    const uint64_t observed = c_jit(clock_code,nullptr,0,0,reinterpret_cast<uintptr_t>(&wrap_clock_gettime));
+    const uint64_t after = wrap_clock_gettime();
+    if (observed<before || observed>after || c_free_memory(clock_code,sizeof(clock_words))!=0) return 1;
+    std::puts("PASS: rewritten static adapter -> realtime clock nanoseconds match native interval");
     const uint32_t exit_words[] = {0xaa0103e0u, 0xd63f0080u, 0xd4400000u};
     void *exit_code = c_get_memory(sizeof(exit_words));
     if (!exit_code) return 1;

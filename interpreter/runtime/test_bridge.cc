@@ -10,6 +10,12 @@
 
 extern "C" __attribute__((noinline, visibility("default"), noreturn))
 void wrap_pthread_exit(void *value) { pthread_exit(value); }
+extern "C" __attribute__((noinline, visibility("default")))
+uint64_t wrap_clock_gettime() {
+    timespec value{};
+    if (clock_gettime(CLOCK_REALTIME, &value) != 0) std::abort();
+    return static_cast<uint64_t>(value.tv_sec) * UINT64_C(1000000000) + value.tv_nsec;
+}
 
 extern "C" __attribute__((noinline, visibility("default")))
 int wrap_nanosleep(uint32_t seconds, uint32_t nanoseconds) {
@@ -123,6 +129,26 @@ int main() {
               "guest thread exit did not preserve value or returned");
         check(release(exit_code, sizeof(exit_words)), "thread exit retained registry lock/region");
         std::puts("PASS: known thread exit preserves join value, never returns, releases simulator and registry");
+        const uint32_t clock_words[] = {0xa9bf7bfdu,0x910003fdu,0xd63f0080u,0xa8c17bfdu,0xd65f03c0u};
+        const auto clock_code = allocate(sizeof(clock_words));
+        std::memcpy(reinterpret_cast<void *>(clock_code), clock_words, sizeof(clock_words));
+        check(transition(clock_code,sizeof(clock_words),true), "clock fixture seal");
+        TCIFrame clock_frame{};clock_frame.x[0]=clock_code;
+        clock_frame.x[4]=reinterpret_cast<uintptr_t>(&wrap_clock_gettime);
+        const uint64_t before=wrap_clock_gettime();
+        check(TCIEnter(&clock_frame,TCIInvoke,0)==0,"known realtime clock callback rejected");
+        const uint64_t after=wrap_clock_gettime();
+        check(clock_frame.x[0]>=before && clock_frame.x[0]<=after,"clock value/unit outside native realtime interval");
+        clock_frame={};clock_frame.x[0]=clock_code;clock_frame.x[4]=reinterpret_cast<uintptr_t>(&wrap_clock_gettime)+4;
+        check(TCIEnter(&clock_frame,TCIInvoke,0)!=0,"interior clock entry accepted");
+        check(transition(clock_code,sizeof(clock_words),false),"clock branch fixture write");
+        const uint32_t branch=0xd61f0080u;
+        std::memcpy(reinterpret_cast<void *>(clock_code+8),&branch,sizeof(branch));
+        check(transition(clock_code,sizeof(clock_words),true),"clock branch fixture seal");
+        clock_frame={};clock_frame.x[0]=clock_code;clock_frame.x[4]=reinterpret_cast<uintptr_t>(&wrap_clock_gettime);
+        check(TCIEnter(&clock_frame,TCIInvoke,0)!=0,"non-call clock transfer accepted");
+        check(release(clock_code,sizeof(clock_words)),"clock fixture free");
+        std::puts("PASS: realtime clock nanoseconds match native interval; interior entry and non-BLR rejected");
         const auto p = allocate(64, TCIPersistent, 1);
         check(allocate(64, TCIPersistent, 1) == p, "persistent identity changed");
         check(allocate(64, TCIPersistent, 2) != p && !release(p, 64), "persistent owner/lifetime");

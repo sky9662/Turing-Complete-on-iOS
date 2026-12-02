@@ -117,6 +117,12 @@ call is outside the bridge's exception handlers so platform thread unwinding
 is not swallowed by a catch-all. The native test joins a real thread, verifies
 its exit value and non-return behavior, then retires the arena to check cleanup.
 
+An exact exported wrap_clock_gettime entry reached by BLR reads CLOCK_REALTIME
+with a local timespec and returns unsigned nanoseconds through X0. No guest
+arguments or pointer are forwarded to clock_gettime. Native comparison checks
+the result against a bracketing realtime interval and rejects both an interior
+symbol address and a non-call branch to the same entry.
+
 Other external interpreted transfers remain rejected. Diagnostics record the previous
 branch category and register, entry-register matches and a resolved native
 symbol/image name when available. They contain no generated instruction bytes
