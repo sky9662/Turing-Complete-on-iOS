@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+source_dir="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$1"
+out="$(cd "$1" && pwd)"
+sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
+fw="$out/TCControls.framework"
+mkdir -p "$fw"
+xcrun --sdk iphoneos swiftc -target arm64-apple-ios17.0 -sdk "$sdk" -swift-version 5 -O \
+    -emit-library -module-name TCControls -import-objc-header "$source_dir/TCControlsBridge.h" \
+    "$source_dir"/*.swift -Xlinker -undefined -Xlinker dynamic_lookup \
+    -Xlinker -install_name -Xlinker @rpath/TCControls.framework/TCControls -o "$fw/TCControls"
+cat > "$fw/Info.plist" <<'PLIST'
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
+<key>CFBundleExecutable</key><string>TCControls</string>
+<key>CFBundlePackageType</key><string>FMWK</string>
+<key>CFBundleVersion</key><string>117</string>
+<key>CFBundleShortVersionString</key><string>0.1</string>
+<key>MinimumOSVersion</key><string>17.0</string>
+</dict></plist>
+PLIST
+cp "$source_dir/LICENSE" "$source_dir/LICENSE-BCD.md" "$source_dir/THIRD-PARTY-NOTICES.md" "$source_dir/README.md" "$fw/"
+xcrun lipo "$fw/TCControls" -verify_arch arm64
+xcrun vtool -show-build "$fw/TCControls" | grep -i 'platform IOS'
+xcrun nm -gUj "$fw/TCControls" | grep -Fx _TCInstallTouchControls
+# Full corresponding source, including modifications and build recipes.
+tar -czf "$out/TCControls-source.tgz" -C "$source_dir/.." controls runtime/application_event.m runtime/local_control.m
+# Host tests exercise the actual persistence and gesture/press rules, not a UI mock.
+xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/BCDTouchCore.swift" "$source_dir/TCLayoutStore.swift" "$source_dir/TCTouchpadLogic.swift" "$source_dir/tests/main.swift" -o "$out/controls-test"
+"$out/controls-test" "$out/controls-test-data"

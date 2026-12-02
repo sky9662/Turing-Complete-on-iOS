@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: GPL-3.0-only
+#ifndef TC_CONTROLS_BRIDGE_H
+#define TC_CONTROLS_BRIDGE_H
+void TCControlMouse(int button, int down);
+void TCControlKey(int virtualKey, int down);
+void TCControlMove(double x, double y);
+void TCControlScroll(double x, double y);
+void TCControlReset(void);
+void TCControlText(const char *utf8);
+#endif

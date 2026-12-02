@@ -11,7 +11,7 @@ GitHub-hosted standard `xcode-27`, `windows-latest`, and `ubuntu-latest` runners
 - [macos-on-ios-public](https://github.com/zorrobyte/macos-on-ios-public/tree/c2562a333d4de4c08da4ceb4a4f1485bddb84e04), pinned MIT-licensed upstream. Its copyright and license are retained in `licenses/Upstream-MIT.txt` and packaged with the relevant diagnostics.
 - [StikJIT 2.0.1](https://github.com/StikDebug/StikJIT/tree/2.0.1), MPL-2.0; the unchanged upstream framework is downloaded with a pinned SHA-256. Corresponding source is available at that tag; license in `licenses/StikJIT-MPL-2.0.txt` and the diagnostic IPA.
 
-No blanket license is asserted for the new project code; the third-party licenses continue to apply to their respective components. No BCD source or commercial game content is distributed.
+No blanket license is asserted for the new project code; the third-party licenses continue to apply to their respective components. The keyboard/mouse overlay in `interpreter/controls` incorporates pinned BCD touch-control source under GPL-3.0-only and its additional terms, with matching source and notices. Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games). Commercial game content is never distributed here.
 
 ## Releases
 

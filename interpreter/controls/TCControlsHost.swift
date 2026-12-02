@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright 2026 sky9662
+import SwiftUI
+import UIKit
+import ObjectiveC
+
+private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
+    let width = min(300.0, screen.width * 0.32), height = min(150.0, screen.height * 0.22)
+    return CGRect(x: (screen.width - width) / 2, y: screen.height - insets.bottom - height - 12, width: width, height: height)
+}
+
+@MainActor private struct TCControlsRoot: View {
+    @ObservedObject var model: TCControlsModel
+    var body: some View {
+        GeometryReader { geometry in
+            let screen = geometry.size
+            ZStack(alignment: .topLeading) {
+                if (model.visible || model.editing) && !model.menu && !model.help {
+                    BCDTouchLayer(items: model.items, screen: screen, layoutScale: model.layoutScale,
+                        opacity: model.editing ? 1 : model.opacity, editing: model.editing,
+                        selected: model.selected, selectedIDs: model.selectedIDs, input: model, arranging: model)
+                }
+                if model.visible && model.trackpad && !model.editing {
+                    let pad = tcPadRect(screen, BCDTouchSafeArea.uiInsets())
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 16).fill(BCDStyle.ground.opacity(model.opacity * 0.8))
+                        RoundedRectangle(cornerRadius: 16).stroke(BCDStyle.lavender.opacity(model.opacity), lineWidth: 1)
+                        Text("Trackpad").font(BCDStyle.label(12)).foregroundStyle(BCDStyle.textSoft).allowsHitTesting(false)
+                        TCTouchpadSurface(sensitivity: model.sensitivity)
+                    }.frame(width: pad.width, height: pad.height).position(x: pad.midX, y: pad.midY)
+                }
+                if model.editing {
+                    BCDTouchEditor(state: model.editorState, screen: screen, insets: BCDTouchSafeArea.insets(), actions: model)
+                } else {
+                    VStack {
+                        HStack(spacing: 8) {
+                            Button { model.setVisible(!model.visible) } label: { Label(model.visible ? "Hide controls" : "Controls", systemImage: "hand.draw") }
+                            if model.visible {
+                                Button { model.editControls() } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Edit controls")
+                                Button { TCControlReset(); model.menu.toggle() } label: { Image(systemName: "gearshape") }.accessibilityLabel("Control settings")
+                            }
+                        }.font(BCDStyle.label(14)).foregroundStyle(BCDStyle.text).padding(10)
+                            .background(BCDStyle.surface.opacity(0.93), in: Capsule())
+                        Spacer()
+                    }.frame(maxWidth: .infinity).padding(.top, BCDTouchSafeArea.uiInsets().top + 8)
+                }
+                if model.menu && !model.editing {
+                    Color.black.opacity(0.18).onTapGesture { model.menu = false }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            HStack { Text("Touch controls").font(BCDStyle.heading()); Spacer(); Button("Done") { model.menu = false } }
+                            BCDTouchMenuSection(state: model.menuState, actions: model, opened: {})
+                            Toggle("Trackpad", isOn: Binding(get: { model.trackpad }, set: model.setTrackpad))
+                            BCDTouchSliderRow(title: "Pointer speed", value: model.sensitivity, range: 0.25...3,
+                                text: String(format: "%.2f×", model.sensitivity), set: model.setSensitivity)
+                            Text("One finger: move · tap: left click\nTwo fingers: scroll · tap: right click\nHold, then move: drag\nYou can also hold a mouse button while moving on the trackpad.")
+                                .font(BCDStyle.body(13)).foregroundStyle(BCDStyle.textSoft)
+                            Button("Help & licences") { model.help = true }
+                            if let error = model.error { Text(error).foregroundStyle(BCDStyle.alert).font(BCDStyle.body(13)) }
+                        }.foregroundStyle(BCDStyle.text).padding(18)
+                    }.frame(width: min(400, screen.width - 24), height: min(600, screen.height - 110))
+                        .background(BCDTouchPanelBackground()).position(x: screen.width / 2, y: screen.height / 2)
+                }
+            }.frame(width: screen.width, height: screen.height).transaction { $0.animation = nil }
+        }.ignoresSafeArea().preferredColorScheme(.dark)
+        .sheet(isPresented: $model.help) { TCControlsLegal() }
+    }
+}
+
+extension BCDTouchSafeArea {
+    static func uiInsets() -> UIEdgeInsets {
+        let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
+        return window?.safeAreaInsets ?? .zero
+    }
+}
+private struct TCControlsLegal: View {
+    @Environment(\.dismiss) var dismiss
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    Text("Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games)")
+                    Text("Based on BCD touch controls, adapted 2026-12-03 for this game. This is an independent build. Copyright 2026 thebcd69, sky9662 and contributors. GPL-3.0-only; BCD additional terms apply.")
+                    Link("Corresponding source & build instructions", destination: URL(string: "https://github.com/sky9662/macos-on-ios-build/tree/main/interpreter/controls")!)
+                    ForEach(["LICENSE", "LICENSE-BCD.md", "THIRD-PARTY-NOTICES.md"], id: \.self) { name in
+                        DisclosureGroup(name) { Text(legal(name)).font(.system(size: 11, design: .monospaced)) }
+                    }
+                }.padding()
+            }.navigationTitle("Controls & licences").toolbar { Button("Done") { dismiss() } }
+        }
+    }
+    private func legal(_ name: String) -> String {
+        guard let url = Bundle(for: TCControlsContainer.self).url(forResource: name, withExtension: nil), let text = try? String(contentsOf: url, encoding: .utf8) else { return "See corresponding source." }
+        return text
+    }
+}
+private struct TCTouchpadSurface: UIViewRepresentable {
+    let sensitivity: Double
+    func makeUIView(context: Context) -> TCTouchpadView { TCTouchpadView() }
+    func updateUIView(_ view: TCTouchpadView, context: Context) { view.sensitivity = sensitivity }
+    static func dismantleUIView(_ view: TCTouchpadView, coordinator: ()) { view.cancel() }
+}
+private final class TCTouchpadView: UIView {
+    var sensitivity = 1.0
+    private var fingers: [ObjectIdentifier: CGPoint] = [:]
+    private var generation = 0
+    private lazy var logic = TCTouchpadLogic { [weak self] event in
+        switch event {
+        case .move(let x, let y): TCControlMove(x * (self?.sensitivity ?? 1), y * (self?.sensitivity ?? 1))
+        case .scroll(let x, let y): TCControlScroll(x, y)
+        case .button(let button, let down): TCControlMouse(Int32(button), down ? 1 : 0)
+        }
+    }
+    init() {
+        super.init(frame: .zero); isMultipleTouchEnabled = true; backgroundColor = .clear
+        accessibilityLabel = "Relative mouse trackpad"
+        NotificationCenter.default.addObserver(self, selector: #selector(cancel), name: UIApplication.willResignActiveNotification, object: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    deinit { NotificationCenter.default.removeObserver(self) }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches { fingers[ObjectIdentifier(touch)] = touch.location(in: self) }
+        update(); generation += 1; let token = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.36) { [weak self] in
+            guard let self, self.generation == token else { return }; self.logic.longPress(time: ProcessInfo.processInfo.systemUptime)
+        }
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches { fingers[ObjectIdentifier(touch)] = touch.location(in: self) }; update()
+    }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        for touch in touches { fingers.removeValue(forKey: ObjectIdentifier(touch)) }; generation += 1; update()
+    }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { cancel() }
+    private func update() { logic.update(Array(fingers.values), time: ProcessInfo.processInfo.systemUptime) }
+    @objc func cancel() { generation += 1; fingers.removeAll(); logic.cancel() }
+}
+
+// Only visible controls intercept touches. All other areas go straight to the
+// original game view; SwiftUI's full-screen transparent background never eats them.
+@MainActor final class TCControlsContainer: UIView, UITextFieldDelegate {
+    let model = TCControlsModel()
+    private var host: UIHostingController<TCControlsRoot>!
+    private let keyboardField = UITextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
+    init(root: UIView) {
+        super.init(frame: root.bounds); backgroundColor = .clear; autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        host = UIHostingController(rootView: TCControlsRoot(model: model)); host.view.backgroundColor = .clear
+        var responder: UIResponder? = root
+        while let current = responder, !(current is UIViewController) { responder = current.next }
+        if let parent = responder as? UIViewController { parent.addChild(host); addSubview(host.view); host.didMove(toParent: parent) }
+        else { addSubview(host.view) }
+        host.view.frame = bounds; host.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        keyboardField.delegate = self; keyboardField.alpha = 0.01; keyboardField.autocorrectionType = .no; keyboardField.spellCheckingType = .no
+        keyboardField.autocapitalizationType = .none; keyboardField.text = " "; addSubview(keyboardField)
+        model.keyboard = { [weak self] in
+            guard let self else { return }
+            TCControlReset()
+            if self.keyboardField.isFirstResponder { self.keyboardField.resignFirstResponder() } else { self.keyboardField.becomeFirstResponder() }
+        }
+        NotificationCenter.default.addObserver(self, selector: #selector(resign), name: UIApplication.willResignActiveNotification, object: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    deinit { NotificationCenter.default.removeObserver(self) }
+    @objc private func resign() { TCControlReset(); model.persist() }
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        if model.editing || model.menu || model.help { return true }
+        let width = model.visible ? 290.0 : 150.0
+        if CGRect(x: (bounds.width - width)/2, y: BCDTouchSafeArea.uiInsets().top + 8, width: width, height: 46).contains(point) { return true }
+        guard model.visible else { return false }
+        if model.trackpad && tcPadRect(bounds.size, BCDTouchSafeArea.uiInsets()).contains(point) { return true }
+        for item in model.items.reversed() {
+            let diameter = BCDTouchGeometry.diameter(scale: item.scale, layoutScale: model.layoutScale)
+            let local = CGPoint(x: point.x - item.x * bounds.width, y: point.y - item.y * bounds.height)
+            if BCDTouchGeometry.windowTakes(local, own: item.ownShape, diameter: diameter) { return true }
+        }
+        return false
+    }
+    func textField(_ field: UITextField, shouldChangeCharactersIn range: NSRange, replacementString string: String) -> Bool {
+        if string.isEmpty { TCControlKey(0x08, 1); TCControlKey(0x08, 0) }
+        else if string == "\n" { TCControlKey(0x0d, 1); TCControlKey(0x0d, 0) }
+        else { string.withCString { TCControlText($0) } }
+        field.text = " "; return false
+    }
+}
+private var tcControlsAssociation: UInt8 = 0
+@MainActor private weak var tcActiveControls: TCControlsContainer?
+@_cdecl("TCInstallTouchControls")
+func TCInstallTouchControls(_ opaque: UnsafeMutableRawPointer) {
+    MainActor.assumeIsolated {
+        let root = Unmanaged<UIView>.fromOpaque(opaque).takeUnretainedValue()
+        if let view = objc_getAssociatedObject(root, &tcControlsAssociation) as? TCControlsContainer { root.bringSubviewToFront(view); return }
+        let view = TCControlsContainer(root: root); view.layer.zPosition = 90002
+        tcActiveControls = view
+        root.addSubview(view); objc_setAssociatedObject(root, &tcControlsAssociation, view, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+    }
+}
+
+// Fixed app-local test actions, reached only by the separately opt-in USB
+// harness. These use the same editor/model/input methods as the visible UI.
+@_cdecl("TCTouchControlsTestAction")
+func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double) -> Int32 {
+    guard Thread.isMainThread, x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y) else { return 0 }
+    return MainActor.assumeIsolated {
+        guard let view = tcActiveControls else { return 0 }
+        let model = view.model
+        switch action {
+        case 1: model.setVisible(true)
+        case 2: model.setVisible(false)
+        case 3: model.editControls()
+        case 4: model.done()
+        case 5: TCControlReset(); model.menu = true
+        case 6:
+            let index = Int((x * 63).rounded())
+            guard model.editing, model.items.indices.contains(index) else { return 0 }
+            model.select(model.items[index].id)
+        case 7:
+            guard model.editing, let id = model.selected else { return 0 }
+            model.move(id, x: min(max(x, 0.03), 0.97), y: min(max(y, 0.03), 0.97))
+        case 8: guard model.editing else { return 0 }; model.revert()
+        case 9: guard model.editing else { return 0 }; model.saveAsNewLayout()
+        case 10: model.send(.key(Int32((x * 255).rounded()), down: y >= 0.5))
+        case 11: TCControlMouse(x >= 0.5 ? 1 : 0, y >= 0.5 ? 1 : 0)
+        case 12: TCControlMove((x - 0.5) * 400, (y - 0.5) * 400)
+        case 13: TCControlScroll((x - 0.5) * 100, (y - 0.5) * 100)
+        default: return 0
+        }
+        return 1
+    }
+}

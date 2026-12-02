@@ -1,0 +1,38 @@
+# Local keyboard, mouse and touchpad controls
+
+Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games)
+
+Pinned upstream: `8c784fe01359ece82158567676948628f5f41099`.
+The BCDTouch files are GPL-3.0-only with the additional terms in LICENSE-BCD.md.
+Original copyright notices are retained, including sky9662's multiselect/alignment
+and creeper4004's colour contributions. See THIRD-PARTY-NOTICES.md.
+Modified files carry a 2026-12-03 notice. This is an independent adaptation, not
+an official BCD release. No BCD logo or application/Wine dependencies are used.
+New TCControls adapter files are GPL-3.0-only. Other repository components retain
+their respective licences; this does not grant rights to commercial game content.
+
+The upstream editor supports adding, removing, rebinding, resizing, dragging,
+multi-selecting, locking and layering keys, changing labels/shapes and tap-to-hold.
+Controller-only tabs/focus and engine-specific look preferences are excluded.
+Keyboard and mouse events go to the existing AppKit compatibility classes.
+The existing mouse owner and cursor are reused. All other screen regions pass
+touches through to the game. It uses ordinary signed UIKit/SwiftUI code.
+
+The relative trackpad moves with one finger, left clicks on a tap, right clicks
+on a two-finger tap and scrolls with two fingers. Hold then move to drag, or hold
+a virtual mouse button while moving. Cancellation/backgrounding releases inputs.
+Overlapping controls use reference counts so releasing one does not release
+another control bound to the same key/button.
+
+Layouts are independent of game saves, at Application Support/TCControls/layouts-v1.json.
+The versioned, bounded JSON store writes atomically and retains a valid previous
+configuration as .backup. An unreadable/newer file is preserved in read-only mode.
+Named layouts, labels, shapes, opacity, scale and pointer speed survive restart.
+No game saves, cloud credentials or network sync are handled by this framework.
+
+Build on an Apple SDK host: `bash interpreter/controls/build.sh OUTPUT_DIRECTORY`.
+`interpreter/runtime/build_apple.sh` builds and links the complete runtime kit.
+The kit contains TCControls.framework, notices and TCControls-source.tgz with
+the matching source/build recipe. The Apple build performs the independent
+touchpad/layout/press tests. Device playability and finger interaction require
+separate real-device verification; compiling does not establish either.
