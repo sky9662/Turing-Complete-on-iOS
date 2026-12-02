@@ -18,10 +18,16 @@
 @interface NSWindow : NSObject
 - (CGRect)contentLayoutRect;
 - (CGPoint)convertPointFromScreen:(CGPoint)point;
+- (id)contentView;
+- (void)sendEvent:(NSEvent *)event;
 @end
+static id contentView;
+static NSUInteger originalDeliveries, rightDeliveries;
 @implementation NSWindow
 - (CGRect)contentLayoutRect { return (CGRect){{0,0},{800,600}}; }
 - (CGPoint)convertPointFromScreen:(CGPoint)point { return point; }
+- (id)contentView { return contentView; }
+- (void)sendEvent:(NSEvent *)event { (void)event; ++originalDeliveries; }
 @end
 @interface NSApplication : NSObject
 - (id)keyWindow;
@@ -42,8 +48,25 @@ static NSWindow *window;
 @implementation NSRunningApplication @end
 @interface NSScreen : NSObject @end
 @implementation NSScreen @end
-@interface NSView : NSObject @end
-@implementation NSView @end
+@interface NSView : NSObject
+- (id)hitTest:(CGPoint)point;
+- (void)rightMouseDown:(NSEvent *)event;
+- (void)rightMouseUp:(NSEvent *)event;
+- (void)rightMouseDragged:(NSEvent *)event;
+@end
+@implementation NSView
+- (id)hitTest:(CGPoint)point { (void)point;return self; }
+- (void)rightMouseDown:(NSEvent *)event { if(event.type==3 && event.buttonNumber==1)++rightDeliveries; }
+- (void)rightMouseUp:(NSEvent *)event { if(event.type==4 && event.buttonNumber==1)++rightDeliveries; }
+- (void)rightMouseDragged:(NSEvent *)event { if(event.type==7 && event.buttonNumber==1)++rightDeliveries; }
+@end
+@interface UIApplication : NSObject
+@property BOOL idleTimerDisabled;
++ (instancetype)sharedApplication;
+@end
+@implementation UIApplication
++ (instancetype)sharedApplication { static UIApplication *app;if(!app)app=[self new];return app; }
+@end
 @interface UIScreen : NSObject
 + (instancetype)mainScreen;
 - (double)scale;
@@ -64,20 +87,22 @@ int main(int argc,char **argv) { @autoreleasepool {
     check(![files fileExistsAtPath:input] && ![files fileExistsAtPath:output]);
     check(setenv("TCI_LOCAL_CONTROL","1",1)==0);
     check(dlopen(argv[1],RTLD_NOW|RTLD_LOCAL)!=NULL);
-    window=[NSWindow new];NSApplication *app=[NSApplication new];
-    NSArray *commands=@[@"1 move 0.25 0.75\n",@"2 down 0.25 0.75\n",@"3 up 0.25 0.75\n"];
-    NSUInteger expected[]={5,1,2};
+    window=[NSWindow new];contentView=[NSView new];NSApplication *app=[NSApplication new];
+    NSArray *commands=@[@"1 move 0.25 0.75\n",@"2 down 0.25 0.75\n",@"3 move 0.25 0.75\n",@"4 up 0.25 0.75\n",@"5 right_down 0.25 0.75\n",@"6 move 0.25 0.75\n",@"7 right_up 0.25 0.75\n"];
+    NSUInteger expected[]={5,1,6,2,3,7,4};
     for(NSUInteger i=0;i<commands.count;i++) {
         [commands[i] writeToFile:input atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         [NSThread sleepForTimeInterval:.06];
         NSEvent *event=[app nextEventMatchingMask:~0ULL untilDate:nil inMode:nil dequeue:YES];
         check(event.type==expected[i] && event.window==window);
+        [window sendEvent:event];
         check(event.locationInWindow.x==200 && event.locationInWindow.y==150);
         CGPoint point=[NSEvent mouseLocation];check(point.x==200 && point.y==150);
         NSString *reply=[NSString stringWithContentsOfFile:output encoding:NSUTF8StringEncoding error:NULL];
         check([reply hasPrefix:[NSString stringWithFormat:@"%lu queued ",(unsigned long)i+1]]);
     }
-    for(NSString *command in @[@"4 move nan 0\n",@"5 execute 0 0\n"]) {
+    check(originalDeliveries==4 && rightDeliveries==3 && UIApplication.sharedApplication.idleTimerDisabled);
+    for(NSString *command in @[@"8 move nan 0\n",@"9 execute 0 0\n"]) {
         [command writeToFile:input atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         [NSThread sleepForTimeInterval:.06];
         check(![app nextEventMatchingMask:~0ULL untilDate:nil inMode:nil dequeue:YES]);
@@ -85,7 +110,7 @@ int main(int argc,char **argv) { @autoreleasepool {
         check([reply containsString:@"invalid_"]);
     }
     NSString *last=[NSString stringWithContentsOfFile:output encoding:NSUTF8StringEncoding error:NULL];
-    for(NSString *command in @[@"3 down 0 0\n",@"6 down 0 0 trailing\n",[@"7 move 0 0 " stringByPaddingToLength:200 withString:@"x" startingAtIndex:0]]) {
+    for(NSString *command in @[@"3 down 0 0\n",@"10 down 0 0 trailing\n",[@"11 move 0 0 " stringByPaddingToLength:200 withString:@"x" startingAtIndex:0]]) {
         [command writeToFile:input atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         [NSThread sleepForTimeInterval:.06];
         check(![app nextEventMatchingMask:~0ULL untilDate:nil inMode:nil dequeue:YES]);

@@ -9,6 +9,7 @@ typedef struct CGRect { CGPoint origin; CGSize size; } CGRect;
 __attribute__((objc_root_class))
 @interface NSObject
 + (instancetype)new;
++ (Class)class;
 @end
 @interface NSEvent : NSObject
 + (CGPoint)mouseLocation;
@@ -172,6 +173,41 @@ static CGRect tcScaleRectangle(CGRect rect, double scale) {
 @implementation NSWindow (TCMouseCoordinates)
 - (CGPoint)mouseLocationOutsideOfEventStream {
     return [self convertPointFromScreen:[NSEvent mouseLocation]];
+}
+@end
+
+typedef struct objc_method *TCMouseMethod;
+extern TCMouseMethod class_getInstanceMethod(Class, SEL);
+extern void method_exchangeImplementations(TCMouseMethod, TCMouseMethod);
+@interface NSView (TCRightMouseTarget)
+- (id)hitTest:(CGPoint)point;
+- (void)rightMouseDown:(NSEvent *)event;
+- (void)rightMouseUp:(NSEvent *)event;
+- (void)rightMouseDragged:(NSEvent *)event;
+@end
+@interface NSWindow (TCRightMouseDispatch)
+- (void)tc_routeMouseEvent:(NSEvent *)event;
+@end
+@implementation NSWindow (TCRightMouseDispatch)
+- (void)tc_routeMouseEvent:(NSEvent *)event {
+    if (event.type == 3 || event.type == 4 || event.type == 7) {
+        NSView *view = [self contentView];
+        id target = [view hitTest:event.locationInWindow];
+        if (!target) target = view;
+        if (event.type == 3) [target rightMouseDown:event];
+        else if (event.type == 4) [target rightMouseUp:event];
+        else [target rightMouseDragged:event];
+        return;
+    }
+    [self tc_routeMouseEvent:event];
+}
+@end
+@interface TCRightMouseInstaller : NSObject @end
+@implementation TCRightMouseInstaller
++ (void)load {
+    TCMouseMethod original = class_getInstanceMethod([NSWindow class], @selector(sendEvent:));
+    TCMouseMethod replacement = class_getInstanceMethod([NSWindow class], @selector(tc_routeMouseEvent:));
+    if (original && replacement) method_exchangeImplementations(original, replacement);
 }
 @end
 

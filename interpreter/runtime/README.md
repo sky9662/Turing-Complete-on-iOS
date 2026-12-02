@@ -90,13 +90,17 @@ service. There is no network listener, system-wide input, arbitrary selector,
 shell command or instruction upload. Leave the variable unset for ordinary use.
 
 The format is `sequence action x y`, with a strictly increasing unsigned
-sequence, `status`, `move`, `down` or `up`, and finite normalized coordinates
+sequence, `status`, `move`, `down`, `up`, `right_down` or `right_up`, and finite normalized coordinates
 in [0,1] measured from the screenshot's top-left. The existing application
 event queue receives normal mouse events. Send move/down/up separately and
 allow rendered frames between them. A `queued` acknowledgement means the event
 was queued, not that the game completed an action. A later `status` reply and
 fresh screenshot verify progress; no reply can indicate a blocked event loop.
 Restarting without the environment variable disables the command path.
+Moves with a held button generate the corresponding left/right drag event.
+Right-button events are routed to the actual hit-tested content view; the
+existing window implementation continues handling other event types. Opt-in
+automation disables the foreground app's UIKit idle timer for continuous tests.
 
 The observed BLR transfer to an exact exported wrap_nanosleep entry is handled
 as a POSIX sleep operation with two unsigned 32-bit arguments and a local

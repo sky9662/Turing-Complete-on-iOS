@@ -24,6 +24,10 @@ extern TCImplementation method_setImplementation(TCMethod, TCImplementation);
 + (instancetype)processInfo;
 - (double)systemUptime;
 @end
+@interface UIApplication : NSObject
++ (instancetype)sharedApplication;
+- (void)setIdleTimerDisabled:(BOOL)disabled;
+@end
 @interface NSApplication (TCControlQueue)
 + (instancetype)sharedApplication;
 - (NSWindow *)keyWindow;
@@ -39,6 +43,7 @@ static NSEvent *(*tcOriginalPoll)(id, SEL, unsigned long long, NSDate *, id, BOO
 static CGPoint (*tcOriginalMouse)(id, SEL);
 static CGPoint tcTestPoint;
 static BOOL tcTestPointer;
+static BOOL tcLeftHeld, tcRightHeld, tcKeptAwake;
 static unsigned long long tcLastCommand, tcControlPolls;
 static double tcLastControlRead;
 static char tcControlPath[4096], tcReplyPath[4096], tcReplyTemp[4096];
@@ -75,9 +80,11 @@ static void tcReadControl(NSApplication *app) {
     }
     if (!strcmp(command, "status")) { tcControlReply(sequence, "alive"); return; }
     NSUInteger type = 0;
-    if (!strcmp(command, "move")) type = 5;
+    if (!strcmp(command, "move")) type = tcLeftHeld ? 6 : tcRightHeld ? 7 : 5;
     else if (!strcmp(command, "down")) type = 1;
     else if (!strcmp(command, "up")) type = 2;
+    else if (!strcmp(command, "right_down")) type = 3;
+    else if (!strcmp(command, "right_up")) type = 4;
     else { tcControlReply(sequence, "invalid_command"); return; }
     NSWindow *window = [app keyWindow];
     if (!window) { tcControlReply(sequence, "no_window"); return; }
@@ -85,6 +92,14 @@ static void tcReadControl(NSApplication *app) {
     if (area.size.width <= 0 || area.size.height <= 0) {
         tcControlReply(sequence, "empty_window"); return;
     }
+    if (!tcKeptAwake) {
+        UIApplication *application = [UIApplication sharedApplication];
+        if (application) { [application setIdleTimerDisabled:1]; tcKeptAwake = 1; }
+    }
+    if (type == 1) tcLeftHeld = 1;
+    if (type == 2) tcLeftHeld = 0;
+    if (type == 3) tcRightHeld = 1;
+    if (type == 4) tcRightHeld = 0;
     // Normalized screenshot coordinates use top-left; AppKit uses bottom-left.
     tcTestPoint = (CGPoint){x * area.size.width, (1 - y) * area.size.height};
     tcTestPointer = 1;
@@ -92,7 +107,7 @@ static void tcReadControl(NSApplication *app) {
     event.type = type;
     event.window = window;
     event.locationInWindow = tcTestPoint;
-    event.buttonNumber = 0;
+    event.buttonNumber = (type == 3 || type == 4 || type == 7) ? 1 : 0;
     event.clickCount = 1;
     event.timestamp = now;
     [app postEvent:event atStart:0];
