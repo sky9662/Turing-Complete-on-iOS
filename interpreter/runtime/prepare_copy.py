@@ -64,6 +64,26 @@ def payload(path):
     return bytes(text.content), offsets
 
 
+def align_thread_stack_requests(binary, text, expected_text):
+    if binary.get_symbol('_pthread_attr_setstacksize') is None: return 0
+    target = stub_for(binary, '_pthread_attr_setstacksize')
+    count = 0
+    for offset in range(4, len(expected_text) - 3, 4):
+        previous, instruction = struct.unpack_from('<II', expected_text, offset - 4)
+        # Independently assembled fixture: mov w1, #0x1ff000; b[l] setstacksize.
+        # Round this 4 KiB-aligned request upward to an Apple ARM64 16 KiB page.
+        if previous != 0x321423e1 or instruction & 0x7c000000 != 0x14000000: continue
+        immediate = instruction & 0x3ffffff
+        if immediate & 0x2000000: immediate -= 0x4000000
+        if text.virtual_address + offset + immediate * 4 != target: continue
+        patch = struct.pack('<I', 0x52a00401)  # mov w1, #0x200000
+        binary.patch_address(text.virtual_address + offset - 4, list(patch))
+        expected_text[offset - 4:offset] = patch
+        count += 1
+    if not count: raise ValueError('unrecognized native thread stack request')
+    return count
+
+
 def prepare(source, output, report, trampoline):
     source, output, report = (p.resolve() for p in (source, output, report))
     repo = pathlib.Path(__file__).resolve().parents[2]
@@ -122,6 +142,7 @@ def prepare(source, output, report, trampoline):
             pos = offsets[name + suffix]
             expected_adapter[pos:pos + 4] = call
         hooks.append(symbol)
+    stack_requests = align_thread_stack_requests(b, text_section, modified_text)
     # The obsolete platform API is not stubbed. Its import slot now performs
     # real dlsym resolution for the static adapter, with a two-argument ABI.
     # All five original entry points are redirected to the explicit bridge.
@@ -152,7 +173,8 @@ def prepare(source, output, report, trampoline):
         if not any(library.name == LIBRARY for library in result.libraries): raise ValueError('bridge dependency lost')
         if hashlib.sha256(source.read_bytes()).hexdigest() != before: raise ValueError('source changed')
         record = {'source_sha256': before, 'output_sha256': hashlib.sha256(output.read_bytes()).hexdigest(),
-                  'redirected_wrappers': hooks, 'original_text_patch_span_bytes': 20,
+                  'redirected_wrappers': hooks, 'original_text_patch_span_bytes': 20 + 4 * stack_requests,
+                  'page_aligned_thread_stack_requests': stack_requests,
                   'legacy_import': 'replaced by real dlsym resolution', 'signature': 'unsigned; valid local signing required',
                   'runtime_verified': False, 'platform': inspect(output.read_bytes())['platforms']}
         with report.open('x', encoding='utf-8') as handle: json.dump(record, handle, indent=2)

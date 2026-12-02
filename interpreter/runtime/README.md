@@ -60,6 +60,13 @@ This is an experimental local conversion tool, not evidence of game execution.
 
 ## Validation
 
+The local conversion recognizes a fixed 0x1ff000 native thread-stack request
+immediately before a direct call or tail branch to pthread_attr_setstacksize.
+It rounds that request up to 0x200000 for the Apple ARM64 page size. Other
+instructions and native import stubs are verified against the original.
+The Apple fixture assembles the same request independently and checks the
+actual pthread attribute value after conversion.
+
 The portable core test compares 36 independently authored offset-entry calls
 against a C++ oracle, checks native frame preservation and exercises invalid
 lifecycle requests, external/system/reserved transfers, changed callee state
