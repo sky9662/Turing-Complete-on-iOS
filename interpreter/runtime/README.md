@@ -60,6 +60,12 @@ This is an experimental local conversion tool, not evidence of game execution.
 
 ## Validation
 
+The runtime kit also builds HIToolboxShim from the existing virtual ANSI
+keyboard implementation plus its LMGetKbdType export. GLFW requires that
+function during TIS initialization. The native test uses actual CFBundle
+function and data lookup for all required symbols and checks lower-case and
+shifted ANSI translation through the loaded framework.
+
 The local conversion recognizes a fixed 0x1ff000 native thread-stack request
 immediately before a direct call or tail branch to pthread_attr_setstacksize.
 It rounds that request up to 0x200000 for the Apple ARM64 page size. Other

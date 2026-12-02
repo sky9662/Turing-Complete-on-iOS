@@ -26,12 +26,21 @@ for sdk in macosx iphoneos; do
 </dict></plist>
 PLIST
     cp "$root/LICENCE" "$fw/VIXL-LICENCE"
+    keyboard="$out/$sdk/HIToolboxShim.framework"
+    mkdir -p "$keyboard"
+    xcrun --sdk "$sdk" clang -target "$target" -fobjc-arc -dynamiclib -framework Foundation "$repo/diagnostics/keyboard.m" "$repo/interpreter/runtime/keyboard_type.m" -install_name @rpath/HIToolboxShim.framework/HIToolboxShim -o "$keyboard/HIToolboxShim"
+    cp "$fw/Info.plist" "$keyboard/Info.plist"
+    plutil -replace CFBundleExecutable -string HIToolboxShim "$keyboard/Info.plist"
+    plutil -replace CFBundleIdentifier -string com.apple.HIToolbox "$keyboard/Info.plist"
+    xcrun nm -gUj "$keyboard/HIToolboxShim" | grep -Fx _LMGetKbdType
     xcrun lipo -verify_arch arm64 "$fw/TCI"
     xcrun nm -gUj "$fw/TCI" | grep -Fx _TCIEnter
     xcrun nm -u "$fw/TCI" > "$out/$sdk/imports.txt"
     if grep -E 'pthread_jit_write|mprotect|mach_vm_protect' "$out/$sdk/imports.txt"; then exit 1; fi
     if [ "$sdk" = iphoneos ]; then xcrun vtool -show-build "$fw/TCI" | grep -i 'platform IOS'; fi
 done
+xcrun --sdk macosx clang -target arm64-apple-macos14.0 -fobjc-arc -framework Foundation "$repo/interpreter/runtime/test_keyboard.m" -o "$out/keyboard-test"
+"$out/keyboard-test" "$out/macosx/HIToolboxShim.framework"
 # Test the core, including rejected control transfers and bounded loops.
 xcrun --sdk macosx clang++ -target arm64-apple-macos14.0 "${flags[@]}" -DTCI_TEST -DTCI_INSTRUCTION_BUDGET=1000000 "$repo/interpreter/runtime/bridge.cc" "$repo/interpreter/runtime/test_bridge.cc" "$libraries/macosx/libvixl.a" -o "$out/core-test"
 "$out/core-test"
@@ -53,6 +62,7 @@ codesign --verify --strict "$fixture/patched"
 kit="$out/TCIRuntimeKit"
 mkdir -p "$kit"
 cp -R "$out/iphoneos/TCI.framework" "$kit/"
+cp -R "$out/iphoneos/HIToolboxShim.framework" "$kit/"
 cp "$out/trampoline.o" "$repo/interpreter/runtime/prepare_copy.py" "$repo/scripts/tc_windows.py" "$kit/"
 cp "$repo/interpreter/runtime/README.md" "$kit/README.md"
 (cd "$out" && zip -qr TCIRuntimeKit.zip TCIRuntimeKit && shasum -a 256 TCIRuntimeKit.zip > TCIRuntimeKit.zip.sha256)
