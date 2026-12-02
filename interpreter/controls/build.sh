@@ -26,6 +26,7 @@ cp "$source_dir/LICENSE" "$source_dir/LICENSE-BCD.md" "$source_dir/THIRD-PARTY-N
 xcrun lipo "$fw/TCControls" -verify_arch arm64
 xcrun vtool -show-build "$fw/TCControls" | grep -i 'platform IOS'
 xcrun nm -gUj "$fw/TCControls" | grep -Fx _TCInstallTouchControls
+xcrun nm -gUj "$fw/TCControls" | grep -Fx _TCTouchControlsTestAction
 # Full corresponding source, including modifications and build recipes.
 git -C "$source_dir/../.." archive --format=tar.gz -o "$out/TCControls-source.tgz" HEAD
 # Host tests exercise the actual persistence and gesture/press rules, not a UI mock.

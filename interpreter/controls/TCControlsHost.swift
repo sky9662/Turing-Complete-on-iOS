@@ -50,7 +50,7 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack { Text("Touch controls").font(BCDStyle.heading()); Spacer(); Button("Done") { model.menu = false } }
                             BCDTouchMenuSection(state: model.menuState, actions: model, opened: {})
-                            Toggle("Trackpad", isOn: Binding(get: { model.trackpad }, set: model.setTrackpad))
+                            Toggle("Trackpad", isOn: Binding(get: { model.trackpad }, set: { model.setTrackpad($0) }))
                             BCDTouchSliderRow(title: "Pointer speed", value: model.sensitivity, range: 0.25...3,
                                 text: String(format: "%.2f×", model.sensitivity), set: model.setSensitivity)
                             Text("One finger: move · tap: left click\nTwo fingers: scroll · tap: right click\nHold, then move: drag\nYou can also hold a mouse button while moving on the trackpad.")
@@ -188,7 +188,7 @@ private final class TCTouchpadView: UIView {
 private var tcControlsAssociation: UInt8 = 0
 @MainActor private weak var tcActiveControls: TCControlsContainer?
 @_cdecl("TCInstallTouchControls")
-func TCInstallTouchControls(_ opaque: UnsafeMutableRawPointer) {
+public func TCInstallTouchControls(_ opaque: UnsafeMutableRawPointer) {
     MainActor.assumeIsolated {
         let root = Unmanaged<UIView>.fromOpaque(opaque).takeUnretainedValue()
         if let view = objc_getAssociatedObject(root, &tcControlsAssociation) as? TCControlsContainer { root.bringSubviewToFront(view); return }
@@ -201,7 +201,7 @@ func TCInstallTouchControls(_ opaque: UnsafeMutableRawPointer) {
 // Fixed app-local test actions, reached only by the separately opt-in USB
 // harness. These use the same editor/model/input methods as the visible UI.
 @_cdecl("TCTouchControlsTestAction")
-func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double) -> Int32 {
+public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double) -> Int32 {
     guard Thread.isMainThread, x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y) else { return 0 }
     return MainActor.assumeIsolated {
         guard let view = tcActiveControls else { return 0 }
