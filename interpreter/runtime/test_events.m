@@ -86,7 +86,7 @@ int main(int argc,char **argv) { @autoreleasepool {
     NSString *output=[directory stringByAppendingPathComponent:@"TCI-control.out"];
     check(![files fileExistsAtPath:input] && ![files fileExistsAtPath:output]);
     check(setenv("TCI_LOCAL_CONTROL","1",1)==0);
-    check(dlopen(argv[1],RTLD_NOW|RTLD_LOCAL)!=NULL);
+    void *extension=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);check(extension!=NULL);
     window=[NSWindow new];contentView=[NSView new];NSApplication *app=[NSApplication new];
     NSArray *commands=@[@"1 move 0.25 0.75\n",@"2 down 0.25 0.75\n",@"3 move 0.25 0.75\n",@"4 up 0.25 0.75\n",@"5 right_down 0.25 0.75\n",@"6 move 0.25 0.75\n",@"7 right_up 0.25 0.75\n"];
     NSUInteger expected[]={5,1,6,2,3,7,4};
@@ -102,6 +102,14 @@ int main(int argc,char **argv) { @autoreleasepool {
         check([reply hasPrefix:[NSString stringWithFormat:@"%lu queued ",(unsigned long)i+1]]);
     }
     check(originalDeliveries==4 && rightDeliveries==3 && UIApplication.sharedApplication.idleTimerDisabled);
+    NSEvent *physical=[NSEvent new];physical.type=5;physical.locationInWindow=(CGPoint){70,80};
+    [app postEvent:physical atStart:NO];
+    check([app nextEventMatchingMask:~0ULL untilDate:nil inMode:nil dequeue:YES]==physical);
+    CGPoint delivered=[NSEvent mouseLocation];check(delivered.x==70 && delivered.y==80);
+    CGPoint (*releasePointer)(void)=dlsym(extension,"TCIReleaseAutomationPointer");
+    check(releasePointer!=NULL);CGPoint handedOff=releasePointer();
+    check(handedOff.x==70 && handedOff.y==80);
+    CGPoint real=[NSEvent mouseLocation];check(real.x==40 && real.y==50);
     for(NSString *command in @[@"8 move nan 0\n",@"9 execute 0 0\n"]) {
         [command writeToFile:input atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         [NSThread sleepForTimeInterval:.06];

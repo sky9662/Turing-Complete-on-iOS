@@ -12,6 +12,19 @@ concurrency:
   group: tc-interpreter
   cancel-in-progress: false
 jobs:
+  select-apple:
+    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    outputs:
+      mode: ${{ steps.select.outputs.mode }}
+      runner: ${{ steps.select.outputs.runner }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: select
+        run: python3 interpreter/controls/select_build.py >> "$GITHUB_OUTPUT"
   portable:
     if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
     runs-on: ubuntu-latest
@@ -23,6 +36,10 @@ jobs:
         run: |
           set -euxo pipefail
           python3 interpreter/test_abi_audit.py
+          python3 interpreter/controls/tests/test_select.py
+          python3 interpreter/controls/tests/test_cached.py
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g interpreter/controls/tests/input_state.c -o "$RUNNER_TEMP/controls-input-test"
+          "$RUNNER_TEMP/controls-input-test"
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g interpreter/arm64_subset.c interpreter/test.c -o "$RUNNER_TEMP/interpreter-test"
           "$RUNNER_TEMP/interpreter-test"
   vixl-reference:
@@ -77,21 +94,24 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   vixl-apple:
-    needs: vixl-source
+    needs: [vixl-source, select-apple]
     if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
-    runs-on: macos-15
+    runs-on: ${{ needs.select-apple.outputs.runner }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          fetch-depth: 0
       - name: Compare interpreter with independently assembled native ARM64 fixtures
+        if: needs.select-apple.outputs.mode == 'full'
         run: |
           set -euxo pipefail
           test "$(uname -m)" = arm64
           xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -O2 -DTC_NATIVE_FIXTURE interpreter/arm64_subset.c interpreter/test.c interpreter/fixture.s -o "$RUNNER_TEMP/interpreter-test"
           "$RUNNER_TEMP/interpreter-test"
       - name: Compile for iOS without JIT or host callbacks
+        if: needs.select-apple.outputs.mode == 'full'
         run: |
           set -euxo pipefail
           xcrun --sdk iphoneos clang -target arm64-apple-ios17.0 -std=c11 -Wall -Wextra -Werror -c interpreter/arm64_subset.c -o "$RUNNER_TEMP/interpreter.o"
@@ -100,10 +120,12 @@ jobs:
           xcrun nm -u "$RUNNER_TEMP/interpreter.o" > "$RUNNER_TEMP/imports.txt"
           if grep -E 'mmap|mprotect|jit_write|mach_vm|dlopen|dlsym' "$RUNNER_TEMP/imports.txt"; then exit 1; fi
       - uses: actions/download-artifact@v4
+        if: needs.select-apple.outputs.mode == 'full'
         with:
           name: vixl-5.1.0-3-source-for-probe
           path: ${{ runner.temp }}/vixl-transfer
       - name: Build and link VIXL for macOS and iOS without executable code buffer allocation
+        if: needs.select-apple.outputs.mode == 'full'
         run: |
           set -euxo pipefail
           test "$(uname -m)" = arm64
@@ -113,15 +135,20 @@ jobs:
           bash -n interpreter/build_vixl_apple.sh
           bash interpreter/build_vixl_apple.sh "$RUNNER_TEMP/vixl-source" "$RUNNER_TEMP/vixl-apple"
       - name: Package unsigned fixed-fixture iOS diagnostic
+        if: needs.select-apple.outputs.mode == 'full'
         run: |
           set -euxo pipefail
           bash -n interpreter/package_device_probe.sh
           bash interpreter/package_device_probe.sh "$RUNNER_TEMP/vixl-source" "$RUNNER_TEMP/vixl-apple" "$RUNNER_TEMP/vixl-device"
       - name: Build source-only bridge and execute rewritten native ARM64 fixture
+        if: needs.select-apple.outputs.mode == 'full'
         run: |
           set -euxo pipefail
           bash -n interpreter/runtime/build_apple.sh
           bash interpreter/runtime/build_apple.sh "$RUNNER_TEMP/vixl-source" "$RUNNER_TEMP/vixl-apple" "$RUNNER_TEMP/tci-runtime"
+      - name: Cross-compile controls and verify native events against the unchanged runtime baseline
+        if: needs.select-apple.outputs.mode == 'controls'
+        run: bash interpreter/controls/build_cached.sh "$RUNNER_TEMP/tci-runtime"
       - uses: actions/upload-artifact@v4
         with:
           name: tci-runtime-kit
@@ -130,6 +157,7 @@ jobs:
             ${{ runner.temp }}/tci-runtime/TCIRuntimeKit.zip.sha256
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
+        if: needs.select-apple.outputs.mode == 'full'
         with:
           name: tc-vixl-device-probe
           path: |
@@ -138,13 +166,14 @@ jobs:
             ${{ runner.temp }}/vixl-device/imports.txt
           if-no-files-found: error
   publish-vixl-device:
-    needs: [portable, vixl-reference, vixl-apple]
+    needs: [portable, vixl-reference, vixl-apple, select-apple]
     if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
+        if: needs.select-apple.outputs.mode == 'full'
         with:
           name: tc-vixl-device-probe
           path: release
@@ -153,6 +182,7 @@ jobs:
           name: tci-runtime-kit
           path: release
       - name: Publish direct unsigned diagnostic IPA
+        if: needs.select-apple.outputs.mode == 'full'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -163,3 +193,14 @@ jobs:
           (cd release && sha256sum -c tc-vixl-probe.ipa.sha256 && unzip -tq tc-vixl-probe.ipa)
           (cd release && sha256sum -c TCIRuntimeKit.zip.sha256 && unzip -tq TCIRuntimeKit.zip)
           gh release create "$TAG" release/tc-vixl-probe.ipa release/tc-vixl-probe.ipa.sha256 release/TCIRuntimeKit.zip release/TCIRuntimeKit.zip.sha256 --target "$GITHUB_SHA" --title "VIXL diagnostics and source runtime $TAG" --notes "Unsigned UIKit diagnostic and independently authored interpreter bridge runtime kit. Native rewritten synthetic fixture checked in CI. No game content, host JIT, credentials or signing profiles. Actual game execution remains unverified." --prerelease
+      - name: Publish source-only controls kit with immutable interpreter baseline
+        if: needs.select-apple.outputs.mode == 'controls'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: tc-controls-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euxo pipefail
+          test "$GH_REPO" = sky9662/macos-on-ios-build
+          (cd release && sha256sum -c TCIRuntimeKit.zip.sha256 && unzip -tq TCIRuntimeKit.zip)
+          gh release create "$TAG" release/TCIRuntimeKit.zip release/TCIRuntimeKit.zip.sha256 --target "$GITHUB_SHA" --title "Source controls runtime $TAG" --notes "iOS ARM64 controls/events frameworks, native host event/layout/gesture tests, and complete corresponding source. Interpreter and conversion tools are byte-identical to the native-ARM64-verified e4ff61b baseline (CI 46921828517). No new native ARM64 interpreter run is asserted. No game content, saves, credentials or signing profiles." --prerelease

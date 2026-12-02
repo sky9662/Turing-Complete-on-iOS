@@ -135,7 +135,11 @@ static void tcReadControl(NSApplication *app) {
 static NSEvent *tcControlPoll(id object, SEL selector, unsigned long long mask,
                             NSDate *date, id mode, BOOL dequeue) {
     tcReadControl(object);
-    return tcOriginalPoll(object, selector, mask, date, mode, dequeue);
+    NSEvent *event = tcOriginalPoll(object, selector, mask, date, mode, dequeue);
+    // Real touch/trackpad input may follow an automated click. Keep the getter
+    // aligned with the event being delivered instead of pinning it to that click.
+    if (tcTestPointer && event.type >= 1 && event.type <= 7) tcTestPoint = event.locationInWindow;
+    return event;
 }
 @interface TCLocalControl : NSObject
 @end

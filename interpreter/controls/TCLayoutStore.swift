@@ -39,7 +39,7 @@ enum TCLayoutStore {
                       (item.customText?.count ?? 0) <= 80 else { throw Invalid.bounds }
                 guard item.padLink == nil, !item.action.isPad else { throw Invalid.action }
                 if case .key(let key) = item.action { guard (0...255).contains(key) else { throw Invalid.action } }
-                if case .rectangle(let aspect) = item.customShape {
+                if case .rectangle(let aspect)? = item.customShape {
                     guard aspect.isFinite, BCDTouchCustomShape.aspects.contains(aspect) else { throw Invalid.bounds }
                 }
             }

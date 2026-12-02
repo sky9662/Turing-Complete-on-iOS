@@ -6,12 +6,12 @@
 #import <UIKit/UIKit.h>
 #import <objc/runtime.h>
 #include "TCControlsBridge.h"
+#include "input_state.h"
 #include <math.h>
 
 @interface NSEvent : NSObject
 + (CGPoint)mouseLocation;
 + (NSUInteger)modifierFlags;
-+ (id)addLocalMonitorForEventsMatchingMask:(uint64_t)mask handler:(NSEvent *(^)(NSEvent *))handler;
 @property NSUInteger type, modifierFlags;
 @property CGPoint locationInWindow;
 @property double timestamp;
@@ -43,8 +43,10 @@ extern CGPoint TCIReleaseAutomationPointer(void);
 static TCControlOverlay *tcLegacyControls;
 static void (*tcPreviousInstall)(id, SEL, UIView *);
 static NSUInteger (*tcPreviousFlags)(id, SEL);
-static id tcMonitor;
-static unsigned char tcHeldKeys[256], tcHeldMouse[2];
+static void (*tcPreviousSetFlags)(id, SEL, NSUInteger);
+static TCInputState tcInput;
+#define tcHeldKeys tcInput.keys
+#define tcHeldMouse tcInput.mouse
 
 // A gesture value delivered to our own known AppKit overlay method. The method
 // remains the owner of gMouse, its cursor, button state, and local monitors.
@@ -58,14 +60,14 @@ static unsigned char tcHeldKeys[256], tcHeldMouse[2];
 - (void)setTranslation:(CGPoint)point inView:(UIView *)view { (void)view; self.relative = point; }
 @end
 static NSUInteger tcVirtualFlags(void) {
-    NSUInteger flags = 0;
-    if (tcHeldKeys[0x10] || tcHeldKeys[0xa0] || tcHeldKeys[0xa1]) flags |= 1u << 17;
-    if (tcHeldKeys[0x11] || tcHeldKeys[0xa2] || tcHeldKeys[0xa3]) flags |= 1u << 18;
-    if (tcHeldKeys[0x12] || tcHeldKeys[0xa4] || tcHeldKeys[0xa5]) flags |= 1u << 19;
-    if (tcHeldKeys[0x5b] || tcHeldKeys[0x5c]) flags |= 1u << 20;
-    return flags;
+    return tcInputModifiers(&tcInput);
 }
 static NSUInteger tcFlags(id object, SEL selector) { return tcPreviousFlags(object, selector) | tcVirtualFlags(); }
+static void tcSetFlags(id object, SEL selector, NSUInteger flags) {
+    // Snapshot when the event is created. A modifier lifted before dequeue must
+    // not disappear from its click, or be added to an older queued event.
+    tcPreviousSetFlags(object, selector, flags | tcVirtualFlags());
+}
 static void tcRelative(double x, double y) {
     TCRelativePan *pan = [TCRelativePan new]; pan.relative = CGPointMake(x, y);
     [tcLegacyControls pan:pan];
@@ -78,9 +80,7 @@ void TCControlMove(double x, double y) {
 }
 void TCControlMouse(int button, int down) {
     if (!NSThread.isMainThread || !tcLegacyControls || button < 0 || button > 1) return;
-    unsigned char before = tcHeldMouse[button];
-    if (down) { if (before < 64) ++tcHeldMouse[button]; if (before) return; }
-    else { if (!before) return; --tcHeldMouse[button]; if (tcHeldMouse[button]) return; }
+    if (!tcInputChange(tcHeldMouse, 2, button, down)) return;
     TCControlMove(0, 0); // GLFW needs the motion before a button event.
     UIButton *sender = [UIButton new]; sender.tag = button;
     if (down) [tcLegacyControls mouseDown:sender]; else [tcLegacyControls mouseUp:sender];
@@ -127,6 +127,8 @@ static NSString *tcChars(int key) {
         case 0x21: ch=0xf72c; break; case 0x22: ch=0xf72d; break;
         case 0x23: ch=0xf72b; break; case 0x24: ch=0xf729; break;
         case 0x2d: ch=0xf727; break; case 0x2e: ch=0xf728; break;
+        case 0x6a: ch='*'; break; case 0x6b: ch='+'; break; case 0x6d: ch='-'; break;
+        case 0x6e: ch='.'; break; case 0x6f: ch='/'; break;
         case 0xba: ch=';'; break; case 0xbb: ch='='; break; case 0xbc: ch=','; break;
         case 0xbd: ch='-'; break; case 0xbe: ch='.'; break; case 0xbf: ch='/'; break;
         case 0xc0: ch='`'; break; case 0xdb: ch='['; break; case 0xdc: ch='\\'; break;
@@ -146,14 +148,22 @@ static void tcPost(NSEvent *event) {
 void TCControlKey(int key, int down) {
     if (!NSThread.isMainThread || key < 0 || key > 255) return;
     int code = tcMacCode(key); if (code < 0) return;
-    unsigned char before = tcHeldKeys[key];
-    if (down) { if (before < 64) ++tcHeldKeys[key]; if (before) return; }
-    else { if (!before) return; --tcHeldKeys[key]; if (tcHeldKeys[key]) return; }
+    if (!tcInputChange(tcHeldKeys, 256, key, down)) return;
     NSEvent *event = [NSEvent new];
     BOOL modifier = key == 0x10 || key == 0x11 || key == 0x12 || key == 0x5b || key == 0x5c || (key >= 0xa0 && key <= 0xa5);
     event.type = modifier ? 12 : (down ? 10 : 11); event.keyCode = (unsigned short)code;
     event.charactersIgnoringModifiers = tcChars(key);
-    event.characters = ([NSEvent modifierFlags] & (1u << 17)) ? event.charactersIgnoringModifiers.uppercaseString : event.charactersIgnoringModifiers;
+    NSString *text = event.charactersIgnoringModifiers;
+    if ([NSEvent modifierFlags] & (1u << 17)) {
+        if (key >= 0x41 && key <= 0x5a) text = text.uppercaseString;
+        else if (text.length == 1 && !(key >= 0x60 && key <= 0x6f)) {
+            NSString *plain = @"1234567890-=[]\\;',./`";
+            NSString *shifted = @"!@#$%^&*()_+{}|:\"<>?~";
+            NSRange match = [plain rangeOfString:text];
+            if (match.location != NSNotFound) text = [shifted substringWithRange:NSMakeRange(match.location, 1)];
+        }
+    }
+    event.characters = text;
     tcPost(event);
 }
 void TCControlScroll(double x, double y) {
@@ -187,11 +197,10 @@ static void tcInstall(id object, SEL selector, UIView *root) {
 + (void)load {
     Method install = class_getInstanceMethod(TCControlOverlay.class, @selector(install:));
     Method flags = class_getClassMethod(NSEvent.class, @selector(modifierFlags));
-    if (!install || !flags) return; // Original controls remain intact if the pinned ABI differs.
+    Method setter = class_getInstanceMethod(NSEvent.class, @selector(setModifierFlags:));
+    if (!install || !flags || !setter) return; // Keep the original controls if the pinned ABI differs.
     tcPreviousFlags = (void *)method_setImplementation(flags, (IMP)tcFlags);
+    tcPreviousSetFlags = (void *)method_setImplementation(setter, (IMP)tcSetFlags);
     tcPreviousInstall = (void *)method_setImplementation(install, (IMP)tcInstall);
-    tcMonitor = [NSEvent addLocalMonitorForEventsMatchingMask:~0ULL handler:^NSEvent *(NSEvent *event) {
-        event.modifierFlags |= tcVirtualFlags(); return event;
-    }];
 }
 @end

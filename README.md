@@ -1,6 +1,6 @@
 # macOS-on-iOS compatibility builds
 
-Public, source-only build project for independently authored ARM64 iOS compatibility probes and local conversion tools. This is not a distribution of Turing Complete or any other commercial game. Public IPAs contain diagnostic applications only; signing and any device pairing take place locally. An experimental interpreter bridge has passed an end-to-end rewritten native fixture and has been assembled with an authorized local game copy. Actual game execution remains unverified; preparation success does not establish host JIT execution.
+Public, source-only build project for independently authored ARM64 iOS compatibility probes and local conversion tools. This is not a distribution of Turing Complete or any other commercial game. Public IPAs contain diagnostic applications only; signing and device pairing take place locally. The interpreter bridge has passed a rewritten native fixture. Authorized local device testing has passed small NOT, AND, OR and NOR circuits and level transitions; larger workloads, audio and full compatibility remain unverified. No host JIT is used.
 
 ## CI
 

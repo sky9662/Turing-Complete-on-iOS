@@ -27,7 +27,9 @@ xcrun lipo "$fw/TCControls" -verify_arch arm64
 xcrun vtool -show-build "$fw/TCControls" | grep -i 'platform IOS'
 xcrun nm -gUj "$fw/TCControls" | grep -Fx _TCInstallTouchControls
 # Full corresponding source, including modifications and build recipes.
-tar -czf "$out/TCControls-source.tgz" -C "$source_dir/.." controls runtime/application_event.m runtime/local_control.m
+git -C "$source_dir/../.." archive --format=tar.gz -o "$out/TCControls-source.tgz" HEAD
 # Host tests exercise the actual persistence and gesture/press rules, not a UI mock.
 xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/BCDTouchCore.swift" "$source_dir/TCLayoutStore.swift" "$source_dir/TCTouchpadLogic.swift" "$source_dir/tests/main.swift" -o "$out/controls-test"
 "$out/controls-test" "$out/controls-test-data"
+xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror "$source_dir/tests/input_state.c" -o "$out/input-state-test"
+"$out/input-state-test"

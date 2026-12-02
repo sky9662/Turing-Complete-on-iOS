@@ -36,3 +36,12 @@ The kit contains TCControls.framework, notices and TCControls-source.tgz with
 the matching source/build recipe. The Apple build performs the independent
 touchpad/layout/press tests. Device playability and finger interaction require
 separate real-device verification; compiling does not establish either.
+
+The isolated controls lane uses the standard `macos-15-intel` runner when all
+interpreter/dependency sources and core build/test commands match the immutable
+`e4ff61b8f6aa7c111b8a7ae17ea2ea57db87ffef` baseline. It verifies that release's
+whole-archive SHA-256, rebuilds controls/events and runs native host tests, then
+compares every reused kit member byte for byte. An unknown source path, changed
+interpreter/dependency or core recipe selects the original full ARM64 lane.
+The original workflow concurrency remains shared and serial. This avoids the
+ARM hosted-capacity failure without asserting a new native ARM64 core test.
