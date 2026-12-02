@@ -68,7 +68,7 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
 }
 
 extension BCDTouchSafeArea {
-    static func uiInsets() -> UIEdgeInsets {
+    @MainActor static func uiInsets() -> UIEdgeInsets {
         let window = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first { $0.isKeyWindow }
         return window?.safeAreaInsets ?? .zero
     }
@@ -180,6 +180,9 @@ private final class TCTouchpadView: UIView {
         else if string == "\n" { TCControlKey(0x0d, 1); TCControlKey(0x0d, 0) }
         else { string.withCString { TCControlText($0) } }
         field.text = " "; return false
+    }
+    func textFieldShouldReturn(_ field: UITextField) -> Bool {
+        TCControlKey(0x0d, 1); TCControlKey(0x0d, 0); return false
     }
 }
 private var tcControlsAssociation: UInt8 = 0

@@ -31,7 +31,7 @@
 - (void)insertText:(id)text replacementRange:(NSRange)range;
 @end
 @interface TCControlOverlay : NSObject
-@property UIView *panel, *toggle, *floating;
+@property(nonatomic, strong) UIView *panel, *toggle, *floating;
 @property double sensitivity, acceleration;
 - (void)install:(UIView *)root;
 - (void)mouseDown:(UIButton *)button;
