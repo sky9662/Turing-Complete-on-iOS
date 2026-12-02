@@ -1,0 +1,105 @@
+// Independently authored app-local event factory. ABI declarations match the
+// existing AppKit compatibility classes. Compiled as ordinary signed iOS code.
+typedef unsigned long NSUInteger;
+typedef long NSInteger;
+typedef double NSTimeInterval;
+typedef struct CGPoint { double x, y; } CGPoint;
+__attribute__((objc_root_class))
+@interface NSObject
++ (instancetype)new;
+@end
+@interface NSEvent : NSObject
+@property NSUInteger type;
+@property CGPoint locationInWindow;
+@property NSTimeInterval timestamp;
+@property NSUInteger modifierFlags;
+@end
+@interface TCApplicationEvent : NSEvent
+@property NSInteger windowNumber;
+@property(strong) id context;
+@property short subtype;
+@property NSInteger data1;
+@property NSInteger data2;
+@end
+@implementation TCApplicationEvent
+@end
+@interface NSEvent (TCApplicationEventFactory)
++ (instancetype)otherEventWithType:(NSUInteger)type location:(CGPoint)point
+ modifierFlags:(NSUInteger)flags timestamp:(NSTimeInterval)time
+ windowNumber:(NSInteger)number context:(id)context subtype:(short)subtype
+ data1:(NSInteger)data1 data2:(NSInteger)data2;
+@end
+@implementation NSEvent (TCApplicationEventFactory)
++ (instancetype)otherEventWithType:(NSUInteger)type location:(CGPoint)point
+ modifierFlags:(NSUInteger)flags timestamp:(NSTimeInterval)time
+ windowNumber:(NSInteger)number context:(id)context subtype:(short)subtype
+ data1:(NSInteger)data1 data2:(NSInteger)data2 {
+    TCApplicationEvent *event = [TCApplicationEvent new];
+    event.type = type;
+    event.locationInWindow = point;
+    event.modifierFlags = flags;
+    event.timestamp = time;
+    event.windowNumber = number;
+    event.context = context;
+    event.subtype = subtype;
+    event.data1 = data1;
+    event.data2 = data2;
+    return event;
+}
+@end
+
+typedef _Bool BOOL;
+@interface NSDate : NSObject
++ (instancetype)dateWithTimeIntervalSinceNow:(double)seconds;
+@end
+@interface NSNotificationCenter : NSObject
++ (instancetype)defaultCenter;
+- (void)addObserver:(id)observer selector:(SEL)selector name:(id)name object:(id)object;
+@end
+@interface NSApplication : NSObject
+- (NSEvent *)nextEventMatchingMask:(unsigned long long)mask untilDate:(NSDate *)date
+ inMode:(id)mode dequeue:(BOOL)dequeue;
+- (void)sendEvent:(NSEvent *)event;
+@end
+@interface NSRunningApplication : NSObject
+@end
+@interface NSScreen : NSObject
+- (id)localizedName;
+@end
+static BOOL tcRunStopped;
+static BOOL tcFinishedLaunching;
+static id tcLaunchObserver;
+@interface TCLaunchObserver : NSObject
+- (void)didFinishLaunch:(id)notification;
+@end
+@implementation TCLaunchObserver
++ (void)load {
+    tcLaunchObserver = [self new];
+    [[NSNotificationCenter defaultCenter] addObserver:tcLaunchObserver
+        selector:@selector(didFinishLaunch:) name:@"NSApplicationDidFinishLaunchingNotification" object:0];
+}
+- (void)didFinishLaunch:(id)notification {
+    (void)notification;
+    tcFinishedLaunching = 1;
+}
+@end
+@implementation NSApplication (TCStartupRunLoop)
+- (void)run {
+    tcRunStopped = 0;
+    while (!tcRunStopped) {
+        NSEvent *event = [self nextEventMatchingMask:~0ULL
+            untilDate:[NSDate dateWithTimeIntervalSinceNow:0.01] inMode:0 dequeue:1];
+        if (event) [self sendEvent:event];
+    }
+}
+- (void)stop:(id)sender {
+    (void)sender;
+    tcRunStopped = 1;
+}
+@end
+@implementation NSRunningApplication (TCStartupState)
+- (BOOL)isFinishedLaunching { return tcFinishedLaunching; }
+@end
+@implementation NSScreen (TCDisplayName)
+- (id)getLocalizedName { return [self localizedName]; }
+@end

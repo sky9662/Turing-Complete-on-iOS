@@ -14,7 +14,7 @@ int main(int argc, char **argv) {
         const void *(*getProperty)(CFTypeRef, CFStringRef) = CFBundleGetFunctionPointerForName(bundle, CFSTR("TISGetInputSourceProperty"));
         uint8_t (*getType)(void) = CFBundleGetFunctionPointerForName(bundle, CFSTR("LMGetKbdType"));
         int32_t (*translate)(const void *, uint16_t, uint16_t, uint32_t, uint32_t, uint32_t, uint32_t *, uint32_t, uint32_t *, uint16_t *) =
-            CFBundleGetFunctionPointerForName(bundle, CFSTR("UCKeyTranslate"));
+            CFBundleGetFunctionPointerForName(bundle, CFSTR("TCTestUCKeyTranslate"));
         assert(property && copySource && getProperty && getType && translate);
         assert(getType() == 40);
         CFTypeRef source = copySource();

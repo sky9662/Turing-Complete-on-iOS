@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <sys/stat.h>
 #include <unistd.h>
+#include <dlfcn.h>
 #include "aarch64/simulator-aarch64.h"
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -132,17 +133,42 @@ void invoke(TCIFrame &frame) {
     sim->ReadFpcr().SetRawValue(static_cast<uint32_t>(frame.fpcr));
     sim->WritePc(reinterpret_cast<const Instruction *>(entry));
     uint64_t steps = 0;
+    uint32_t previous_word = 0;
     for (; sim->ReadPc() != Simulator::kEndOfSimAddress; ++steps) {
         const uintptr_t pc = reinterpret_cast<uintptr_t>(sim->ReadPc());
         const uintptr_t start = base + region.committed_begin;
         if (steps == instruction_budget) reject("instruction_budget");
-        if (pc % 4 || pc < start || pc - start > region.committed_size - 4) reject("external_code_transfer");
+        if (pc % 4 || pc < start || pc - start > region.committed_size - 4) {
+            log("external_transfer_steps", steps);
+            if ((previous_word & 0xfffffc1f) == 0xd63f0000)
+                log("external_blr_register", (previous_word >> 5) & 31);
+            if ((previous_word & 0xfffffc1f) == 0xd61f0000)
+                log("external_br_register", (previous_word >> 5) & 31);
+            if ((previous_word & 0xfffffc1f) == 0xd65f0000)
+                log("external_ret_register", (previous_word >> 5) & 31);
+            Dl_info info {};
+            if (dladdr(reinterpret_cast<const void *>(pc), &info)) {
+                if (info.dli_sname) log(info.dli_sname);
+                if (info.dli_fname) {
+                    const char *name = std::strrchr(info.dli_fname, '/');
+                    log(name ? name + 1 : info.dli_fname);
+                }
+            }
+            for (const auto &item : regions) {
+                if (pc >= item.first && pc - item.first < item.second.size)
+                    log("external_target_owned_region_sealed", item.second.phase == Phase::Sealed);
+            }
+            for (unsigned reg = 0; reg <= 30; ++reg)
+                if (pc == frame.x[reg]) log("external_target_entry_register", reg);
+            reject("external_code_transfer");
+        }
         uint32_t word;
         std::memcpy(&word, reinterpret_cast<const void *>(pc), sizeof(word));
         // Prevent simulator pseudo-host calls and privileged/system operations.
         // NOP is permitted; other system instructions require explicit review.
         if ((word & 0xff000000u) == 0xd4000000u ||
             ((word & 0xff000000u) == 0xd5000000u && word != 0xd503201fu)) reject("system_instruction");
+        previous_word = word;
         sim->ExecuteInstruction();
     }
     if (sim->ReadXRegister(31, Reg31IsStackPointer) != stack) reject("guest_stack_not_restored");

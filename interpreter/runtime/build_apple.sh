@@ -28,7 +28,9 @@ PLIST
     cp "$root/LICENCE" "$fw/VIXL-LICENCE"
     keyboard="$out/$sdk/HIToolboxShim.framework"
     mkdir -p "$keyboard"
-    xcrun --sdk "$sdk" clang -target "$target" -fobjc-arc -dynamiclib -framework Foundation "$repo/diagnostics/keyboard.m" "$repo/interpreter/runtime/keyboard_type.m" -install_name @rpath/HIToolboxShim.framework/HIToolboxShim -o "$keyboard/HIToolboxShim"
+    keyboard_source="$repo/diagnostics/keyboard.m"
+    if [ "$sdk" = macosx ]; then keyboard_source="$repo/interpreter/runtime/keyboard_host_fixture.m"; fi
+    xcrun --sdk "$sdk" clang -target "$target" -fobjc-arc -dynamiclib -framework Foundation "$keyboard_source" "$repo/interpreter/runtime/keyboard_type.m" -install_name @rpath/HIToolboxShim.framework/HIToolboxShim -o "$keyboard/HIToolboxShim"
     cp "$fw/Info.plist" "$keyboard/Info.plist"
     plutil -replace CFBundleExecutable -string HIToolboxShim "$keyboard/Info.plist"
     plutil -replace CFBundleIdentifier -string com.apple.HIToolbox "$keyboard/Info.plist"
@@ -41,6 +43,13 @@ PLIST
 done
 xcrun --sdk macosx clang -target arm64-apple-macos14.0 -fobjc-arc -framework Foundation "$repo/interpreter/runtime/test_keyboard.m" -o "$out/keyboard-test"
 "$out/keyboard-test" "$out/macosx/HIToolboxShim.framework"
+events="$out/iphoneos/TCEvents.framework"
+mkdir -p "$events"
+xcrun --sdk iphoneos clang -target arm64-apple-ios17.0 -fobjc-arc -O2 -Wall -Wextra -Werror -dynamiclib -framework Foundation -Wl,-undefined,dynamic_lookup "$repo/interpreter/runtime/application_event.m" -install_name @rpath/TCEvents.framework/TCEvents -o "$events/TCEvents"
+cp "$out/iphoneos/TCI.framework/Info.plist" "$events/Info.plist"
+plutil -replace CFBundleExecutable -string TCEvents "$events/Info.plist"
+plutil -replace CFBundleIdentifier -string com.sky9662.tcevents "$events/Info.plist"
+xcrun vtool -show-build "$events/TCEvents" | grep -i 'platform IOS'
 # Test the core, including rejected control transfers and bounded loops.
 xcrun --sdk macosx clang++ -target arm64-apple-macos14.0 "${flags[@]}" -DTCI_TEST -DTCI_INSTRUCTION_BUDGET=1000000 "$repo/interpreter/runtime/bridge.cc" "$repo/interpreter/runtime/test_bridge.cc" "$libraries/macosx/libvixl.a" -o "$out/core-test"
 "$out/core-test"
@@ -63,6 +72,7 @@ kit="$out/TCIRuntimeKit"
 mkdir -p "$kit"
 cp -R "$out/iphoneos/TCI.framework" "$kit/"
 cp -R "$out/iphoneos/HIToolboxShim.framework" "$kit/"
+cp -R "$out/iphoneos/TCEvents.framework" "$kit/"
 cp "$out/trampoline.o" "$repo/interpreter/runtime/prepare_copy.py" "$repo/scripts/tc_windows.py" "$kit/"
 cp "$repo/interpreter/runtime/README.md" "$kit/README.md"
 (cd "$out" && zip -qr TCIRuntimeKit.zip TCIRuntimeKit && shasum -a 256 TCIRuntimeKit.zip > TCIRuntimeKit.zip.sha256)

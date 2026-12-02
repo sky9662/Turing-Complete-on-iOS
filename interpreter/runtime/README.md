@@ -65,6 +65,18 @@ keyboard implementation plus its LMGetKbdType export. GLFW requires that
 function during TIS initialization. The native test uses actual CFBundle
 function and data lookup for all required symbols and checks lower-case and
 shifted ANSI translation through the loaded framework.
+The host translation symbol is named TCTestUCKeyTranslate to avoid conflicting
+with macOS Foundation's Carbon declaration. The iOS symbol remains UCKeyTranslate.
+
+TCEvents supplies the application-defined event factory used by GLFW and an
+NSApplication run/stop loop backed by the existing event-polling implementation.
+Finished-launching state follows the actual application launch notification.
+It is an optional dependency for the owned local app copy.
+
+External interpreted transfers remain rejected. Diagnostics record the previous
+branch category and register, entry-register matches and a resolved native
+symbol/image name when available. They contain no generated instruction bytes
+or raw addresses and must stay local with other device records.
 
 The local conversion recognizes a fixed 0x1ff000 native thread-stack request
 immediately before a direct call or tail branch to pthread_attr_setstacksize.
