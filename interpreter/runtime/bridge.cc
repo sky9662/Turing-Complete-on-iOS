@@ -9,6 +9,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "aarch64/simulator-aarch64.h"
+#if defined(__APPLE__)
+#include <TargetConditionals.h>
+#include <mach-o/dyld.h>
+#include "resource_directory.h"
+#endif
 
 using namespace vixl::aarch64;
 namespace {
@@ -48,6 +53,17 @@ void log(const char *message, uint64_t amount = 0) {
 }
 
 [[noreturn]] void reject(const char *why) { throw why; }
+
+#if defined(__APPLE__) && TARGET_OS_IPHONE && !defined(TCI_TEST)
+__attribute__((constructor)) void prepare_application_resources() {
+    char executable[PATH_MAX];
+    uint32_t size = sizeof(executable);
+    const char *status = _NSGetExecutablePath(executable, &size) == 0
+        ? prepare_resource_directory(executable) : "resource_path_too_long";
+    log(status);
+    std::fprintf(stderr, "TCI startup: %s\n", status);
+}
+#endif
 
 class CheckedSimulator : public Simulator {
 public:

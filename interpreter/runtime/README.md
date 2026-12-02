@@ -8,6 +8,14 @@ with original files retained and no DRM, Steam or platform-security changes.
 
 ## Runtime behavior
 
+On iOS the runtime sets the initial working directory to the main executable's
+parent before application threads start, after checking that the packaged
+campaign, asset and translations directories exist there. The macOS-specific
+startup path does not recognize an iOS app layout, so relative resource lookups
+otherwise fail. Startup status is recorded in Documents/TCI.log and stderr.
+The native bootstrap test covers missing directories, spaces in the app path
+and a relative campaign-directory lookup.
+
 `TCIEnter` receives an 800-byte native register frame and an operation selector.
 Allocation returns host-page-aligned zeroed data, with 128 MiB per arena and 256 MiB total
 limits. Persistent allocations are keyed by the calling adapter's identity.

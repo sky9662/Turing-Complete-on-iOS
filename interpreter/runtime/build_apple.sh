@@ -6,6 +6,8 @@ mkdir -p "$3"
 out="$(cd "$3" && pwd)"
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 flags=(-std=c++17 -O2 -DNDEBUG -DVIXL_INCLUDE_TARGET_A64 -DVIXL_INCLUDE_SIMULATOR_AARCH64 -DVIXL_CODE_BUFFER_MALLOC "-I$root/src")
+xcrun --sdk macosx clang++ -std=c++17 -Wall -Wextra -Werror "$repo/interpreter/runtime/test_resource_directory.cc" -o "$out/resource-test"
+"$out/resource-test"
 xcrun clang -target aarch64-none-elf -c "$repo/interpreter/runtime/trampoline.s" -o "$out/trampoline.o"
 for sdk in macosx iphoneos; do
     if [ "$sdk" = macosx ]; then target=arm64-apple-macos14.0; else target=arm64-apple-ios17.0; fi
