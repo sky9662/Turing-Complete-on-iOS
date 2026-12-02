@@ -12,6 +12,8 @@ uint64_t c_jit(const void *, uint64_t *, uint64_t, uint64_t, uint64_t);
 int c_free_memory(void *, size_t);
 int fixture_stack_size(pthread_attr_t *);
 }
+extern "C" __attribute__((noinline, visibility("default"), noreturn))
+void wrap_pthread_exit(void *value) { pthread_exit(value); }
 int main() {
     pthread_attr_t attributes;
     size_t stack_size = 0;
@@ -41,6 +43,25 @@ int main() {
         }
     }
     if (c_free_memory(allocation, size) != 0) return 1;
+    const uint32_t exit_words[] = {0xaa0103e0u, 0xd63f0080u, 0xd4400000u};
+    void *exit_code = c_get_memory(sizeof(exit_words));
+    if (!exit_code) return 1;
+    std::memcpy(exit_code, exit_words, sizeof(exit_words));
+    c_set_protection(exit_code, sizeof(exit_words), 1);
+    struct ExitContext { const void *code; bool returned = false; } context{exit_code};
+    pthread_t worker;
+    if (pthread_create(&worker, nullptr, [](void *argument) -> void * {
+        auto &context = *static_cast<ExitContext *>(argument);
+        c_jit(context.code, reinterpret_cast<uint64_t *>(0x5678), 0, 0,
+              reinterpret_cast<uintptr_t>(&wrap_pthread_exit));
+        context.returned = true;
+        return nullptr;
+    }, &context) != 0) return 1;
+    void *exit_value = nullptr;
+    if (pthread_join(worker, &exit_value) != 0 || context.returned ||
+        exit_value != reinterpret_cast<void *>(0x5678) ||
+        c_free_memory(exit_code, sizeof(exit_words)) != 0) return 1;
+    std::puts("PASS: rewritten static adapter -> framework -> pthread_exit, join value and registry cleanup");
     void *persistent = c_get_persistent_memory(64);
     if (!persistent || c_get_persistent_memory(64) != persistent) return 1;
     std::puts("PASS: rewritten ARM64 Mach-O fixture -> real framework -> 36 VIXL/oracle calls, offset entries, native ABI and allocator lifecycle");

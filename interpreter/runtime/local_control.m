@@ -117,6 +117,14 @@ static NSEvent *tcControlPoll(id object, SEL selector, unsigned long long mask,
         @selector(nextEventMatchingMask:untilDate:inMode:dequeue:));
     TCMethod mouse = class_getClassMethod([NSEvent class], @selector(mouseLocation));
     if (!poll || !mouse) return;
+    // A restart must not replay the last mouse command from the previous run.
+    TCFile *previous = tcFileOpen(tcControlPath, "r");
+    if (previous) {
+        char line[160] = {0};
+        tcFileRead(line, 1, sizeof(line) - 1, previous);
+        fclose(previous);
+        if (line[0] >= '0' && line[0] <= '9') sscanf(line, "%llu", &tcLastCommand);
+    }
     tcOriginalMouse = (void *)method_setImplementation(mouse, (TCImplementation)tcReadMouse);
     tcOriginalPoll = (void *)method_setImplementation(poll, (TCImplementation)tcControlPoll);
     tcControlReply(0, "ready");

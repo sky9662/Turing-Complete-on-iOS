@@ -33,7 +33,7 @@ for sdk in macosx iphoneos; do
         native+=("$dir/dispatch-fixture.o")
     fi
     xcrun --sdk "$sdk" clang++ -target "$target" "${flags[@]}" "${native[@]}" "$repo/interpreter/vixl_reference.cc" "$dir/libvixl.a" -o "$dir/reference"
-    xcrun lipo -verify_arch arm64 "$dir/reference"
+    xcrun lipo "$dir/reference" -verify_arch arm64
     xcrun vtool -show-build "$dir/reference"
     xcrun nm -u "$dir/reference" > "$dir/imports.txt"
     if grep -E 'pthread_jit_write|MAP_JIT' "$dir/imports.txt"; then exit 1; fi

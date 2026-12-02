@@ -35,7 +35,7 @@ PLIST
     plutil -replace CFBundleExecutable -string HIToolboxShim "$keyboard/Info.plist"
     plutil -replace CFBundleIdentifier -string com.apple.HIToolbox "$keyboard/Info.plist"
     xcrun nm -gUj "$keyboard/HIToolboxShim" | grep -Fx _LMGetKbdType
-    xcrun lipo -verify_arch arm64 "$fw/TCI"
+    xcrun lipo "$fw/TCI" -verify_arch arm64
     xcrun nm -gUj "$fw/TCI" | grep -Fx _TCIEnter
     xcrun nm -u "$fw/TCI" > "$out/$sdk/imports.txt"
     if grep -E 'pthread_jit_write|mprotect|mach_vm_protect' "$out/$sdk/imports.txt"; then exit 1; fi

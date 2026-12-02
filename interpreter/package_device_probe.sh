@@ -38,7 +38,7 @@ PLIST
 cp "$root/LICENCE" "$app/VIXL-LICENCE"
 plutil -lint "$app/Info.plist"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Info.plist")" = com.sky9662.tcmesadiagnostics
-xcrun lipo -verify_arch arm64 "$app/TCVIXLProbe"
+xcrun lipo "$app/TCVIXLProbe" -verify_arch arm64
 xcrun vtool -show-build "$app/TCVIXLProbe" | grep -i 'platform IOS'
 xcrun nm -u "$app/TCVIXLProbe" > "$out/imports.txt"
 if grep -E 'pthread_jit_write|MAP_JIT' "$out/imports.txt"; then exit 1; fi

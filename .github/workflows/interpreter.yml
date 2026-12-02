@@ -95,7 +95,7 @@ jobs:
         run: |
           set -euxo pipefail
           xcrun --sdk iphoneos clang -target arm64-apple-ios17.0 -std=c11 -Wall -Wextra -Werror -c interpreter/arm64_subset.c -o "$RUNNER_TEMP/interpreter.o"
-          xcrun lipo -verify_arch arm64 "$RUNNER_TEMP/interpreter.o"
+          xcrun lipo "$RUNNER_TEMP/interpreter.o" -verify_arch arm64
           xcrun vtool -show-build "$RUNNER_TEMP/interpreter.o" | grep -i 'platform IOS'
           xcrun nm -u "$RUNNER_TEMP/interpreter.o" > "$RUNNER_TEMP/imports.txt"
           if grep -E 'mmap|mprotect|jit_write|mach_vm|dlopen|dlsym' "$RUNNER_TEMP/imports.txt"; then exit 1; fi
