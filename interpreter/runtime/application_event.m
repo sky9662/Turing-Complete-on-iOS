@@ -4,6 +4,8 @@ typedef unsigned long NSUInteger;
 typedef long NSInteger;
 typedef double NSTimeInterval;
 typedef struct CGPoint { double x, y; } CGPoint;
+typedef struct CGSize { double width, height; } CGSize;
+typedef struct CGRect { CGPoint origin; CGSize size; } CGRect;
 __attribute__((objc_root_class))
 @interface NSObject
 + (instancetype)new;
@@ -102,4 +104,34 @@ static id tcLaunchObserver;
 @end
 @implementation NSScreen (TCDisplayName)
 - (id)getLocalizedName { return [self localizedName]; }
+@end
+
+@interface NSWindow : NSObject
+- (double)backingScaleFactor;
+@end
+@interface NSView : NSObject
+- (NSWindow *)window;
+@end
+@interface UIScreen : NSObject
++ (instancetype)mainScreen;
+- (double)scale;
+@end
+static double tcViewBackingScale(NSView *view) {
+    const double scale = [[view window] backingScaleFactor];
+    return scale > 0 ? scale : [[UIScreen mainScreen] scale];
+}
+static CGRect tcScaleRectangle(CGRect rect, double scale) {
+    rect.origin.x *= scale;
+    rect.origin.y *= scale;
+    rect.size.width *= scale;
+    rect.size.height *= scale;
+    return rect;
+}
+@implementation NSView (TCBackingCoordinates)
+- (CGRect)convertRectToBacking:(CGRect)rect {
+    return tcScaleRectangle(rect, tcViewBackingScale(self));
+}
+- (CGRect)convertRectFromBacking:(CGRect)rect {
+    return tcScaleRectangle(rect, 1.0 / tcViewBackingScale(self));
+}
 @end

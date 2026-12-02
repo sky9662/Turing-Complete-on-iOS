@@ -72,6 +72,8 @@ TCEvents supplies the application-defined event factory used by GLFW and an
 NSApplication run/stop loop backed by the existing event-polling implementation.
 Finished-launching state follows the actual application launch notification.
 It is an optional dependency for the owned local app copy.
+View backing-coordinate conversion uses the attached window's display scale,
+falling back to the UIKit screen's actual scale before attachment.
 
 The observed BLR transfer to an exact exported wrap_nanosleep entry is handled
 as a POSIX sleep operation with two unsigned 32-bit arguments and a local
