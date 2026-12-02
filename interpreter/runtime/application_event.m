@@ -11,6 +11,7 @@ __attribute__((objc_root_class))
 + (instancetype)new;
 @end
 @interface NSEvent : NSObject
++ (CGPoint)mouseLocation;
 @property NSUInteger type;
 @property CGPoint locationInWindow;
 @property NSTimeInterval timestamp;
@@ -112,6 +113,7 @@ static id tcLaunchObserver;
 - (double)backingScaleFactor;
 - (id)contentView;
 - (CGRect)contentLayoutRect;
+- (CGPoint)convertPointFromScreen:(CGPoint)point;
 @end
 @interface UIView : NSObject
 - (CGRect)frame;
@@ -137,6 +139,10 @@ static CGRect tcScaleRectangle(CGRect rect, double scale) {
     return rect;
 }
 @implementation NSView (TCBackingCoordinates)
+- (BOOL)mouse:(CGPoint)point inRect:(CGRect)rect {
+    return point.x >= rect.origin.x && point.y >= rect.origin.y &&
+        point.x < rect.origin.x + rect.size.width && point.y < rect.origin.y + rect.size.height;
+}
 - (CGRect)frame {
     CGRect rect = [[self hostView] frame];
     NSWindow *window = [self window];
@@ -162,3 +168,13 @@ static CGRect tcScaleRectangle(CGRect rect, double scale) {
     return tcScaleRectangle(rect, 1.0 / tcViewBackingScale(self));
 }
 @end
+
+@implementation NSWindow (TCMouseCoordinates)
+- (CGPoint)mouseLocationOutsideOfEventStream {
+    return [self convertPointFromScreen:[NSEvent mouseLocation]];
+}
+@end
+
+#if defined(TCI_LOCAL_CONTROL)
+#include "local_control.m"
+#endif

@@ -10,6 +10,7 @@
 #include <unistd.h>
 #include <dlfcn.h>
 #include <time.h>
+#include <pthread.h>
 #include "aarch64/simulator-aarch64.h"
 #if defined(__APPLE__)
 #include <TargetConditionals.h>
@@ -55,6 +56,7 @@ void log(const char *message, uint64_t amount = 0) {
 }
 
 [[noreturn]] void reject(const char *why) { throw why; }
+struct ThreadExit { void *value; };
 
 #if defined(__APPLE__) && TARGET_OS_IPHONE && !defined(TCI_TEST)
 __attribute__((constructor)) void prepare_application_resources() {
@@ -94,14 +96,32 @@ bool handle_sleep_callback(CheckedSimulator &sim, uint32_t previous_word) {
     // builds a local timespec and makes one nanosleep call with a local remainder.
     const uint32_t seconds = static_cast<uint32_t>(sim.ReadXRegister(0));
     const uint32_t nanoseconds = static_cast<uint32_t>(sim.ReadXRegister(1));
-    log("callback_sleep_seconds", seconds);
-    log("callback_sleep_nanoseconds", nanoseconds);
+    // A sleeping worker can issue this every millisecond. Record changes only.
+    static thread_local uint32_t last_seconds = UINT32_MAX, last_nanoseconds = UINT32_MAX;
+    if (seconds != last_seconds || nanoseconds != last_nanoseconds) {
+        log("callback_sleep_seconds", seconds);
+        log("callback_sleep_nanoseconds", nanoseconds);
+        last_seconds = seconds;
+        last_nanoseconds = nanoseconds;
+    }
     const timespec requested {static_cast<time_t>(seconds), static_cast<long>(nanoseconds)};
     timespec remaining {};
     const int result = nanosleep(&requested, &remaining);
     sim.WriteWRegister(0, static_cast<uint32_t>(result));
     sim.WritePc(reinterpret_cast<const Instruction *>(sim.ReadXRegister(30)));
     return true;
+}
+
+void handle_thread_exit_callback(CheckedSimulator &sim, uint32_t previous_word) {
+    if ((previous_word & 0xfffffc1f) != 0xd63f0000) return;
+    const auto pc = reinterpret_cast<const void *>(sim.ReadPc());
+    Dl_info info {};
+    if (!dladdr(pc, &info) || info.dli_saddr != pc || !info.dli_sname ||
+        std::strcmp(info.dli_sname, "wrap_pthread_exit") != 0) return;
+    // The exact native entry forwards X0 to pthread_exit. Unwind simulator and
+    // registry ownership first; pthread_exit must run outside our catch-all.
+    log("callback_thread_exit");
+    throw ThreadExit{reinterpret_cast<void *>(sim.ReadXRegister(0))};
 }
 
 Region &containing(uintptr_t address, uint64_t size) {
@@ -162,6 +182,7 @@ void invoke(TCIFrame &frame) {
         if (steps == instruction_budget) reject("instruction_budget");
         if (pc % 4 || pc < start || pc - start > region.committed_size - 4) {
             if (handle_sleep_callback(*sim, previous_word)) continue;
+            handle_thread_exit_callback(*sim, previous_word);
             log("external_transfer_steps", steps);
             if ((previous_word & 0xfffffc1f) == 0xd63f0000)
                 log("external_blr_register", (previous_word >> 5) & 31);
@@ -217,6 +238,8 @@ void invoke(TCIFrame &frame) {
 
 extern "C" __attribute__((visibility("default"))) int TCIEnter(TCIFrame *frame, uint32_t operation, uint64_t owner) {
     if (!frame) return 1;
+    bool thread_exit = false;
+    void *thread_exit_value = nullptr;
     try {
         std::lock_guard<std::mutex> lock(registry_mutex);
         switch (operation) {
@@ -268,6 +291,9 @@ extern "C" __attribute__((visibility("default"))) int TCIEnter(TCIFrame *frame, 
         default: reject("unknown_operation");
         }
         return 0;
+    } catch (const ThreadExit &request) {
+        thread_exit = true;
+        thread_exit_value = request.value;
     } catch (const char *why) {
         log(why);
 #ifdef TCI_TEST
@@ -276,5 +302,6 @@ extern "C" __attribute__((visibility("default"))) int TCIEnter(TCIFrame *frame, 
     }
     catch (const std::exception &) { log("bridge_exception"); }
     catch (...) { log("unknown_exception"); }
+    if (thread_exit) pthread_exit(thread_exit_value);
     return 1;
 }

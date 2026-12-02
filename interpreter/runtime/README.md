@@ -77,12 +77,41 @@ falling back to the UIKit screen's actual scale before attachment.
 Frame and bounds queries read the live UIKit host view. Before root-view layout,
 the root content view uses the window's content area or actual screen area.
 This avoids reporting an empty cached AppKit frame during GLFW initialization.
+Mouse position outside the event stream reads the existing event source and
+uses the window's screen-coordinate conversion. View hover tests use the real
+rectangle with an exclusive upper edge.
+
+The optional development control path is compiled with `TCI_LOCAL_CONTROL=1`
+and activates only when the signed app is launched with the environment value
+`TCI_LOCAL_CONTROL=1`. It accepts one bounded text command from the app's own
+Documents/TCI-control.in and atomically writes an acknowledgement to
+TCI-control.out. Transfer files using the already paired development Documents
+service. There is no network listener, system-wide input, arbitrary selector,
+shell command or instruction upload. Leave the variable unset for ordinary use.
+
+The format is `sequence action x y`, with a strictly increasing unsigned
+sequence, `status`, `move`, `down` or `up`, and finite normalized coordinates
+in [0,1] measured from the screenshot's top-left. The existing application
+event queue receives normal mouse events. Send move/down/up separately and
+allow rendered frames between them. A `queued` acknowledgement means the event
+was queued, not that the game completed an action. A later `status` reply and
+fresh screenshot verify progress; no reply can indicate a blocked event loop.
+Restarting without the environment variable disables the command path.
 
 The observed BLR transfer to an exact exported wrap_nanosleep entry is handled
 as a POSIX sleep operation with two unsigned 32-bit arguments and a local
 timespec/remainder. The result is returned through W0 and execution resumes
 at guest LR. No arbitrary native target is called. Native comparison covers
 zero/short sleeps and an invalid timespec.
+Repeated identical sleep arguments are logged once per native thread rather
+than producing a growing journal entry for every sleeping-worker iteration.
+
+An exact exported wrap_pthread_exit entry reached through BLR forwards the
+guest X0 value to POSIX thread termination. A dedicated internal unwind first
+destroys simulator state and releases the registry lock. The actual pthread_exit
+call is outside the bridge's exception handlers so platform thread unwinding
+is not swallowed by a catch-all. The native test joins a real thread, verifies
+its exit value and non-return behavior, then retires the arena to check cleanup.
 
 Other external interpreted transfers remain rejected. Diagnostics record the previous
 branch category and register, entry-register matches and a resolved native

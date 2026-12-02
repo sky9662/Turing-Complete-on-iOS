@@ -79,7 +79,7 @@ jobs:
   vixl-apple:
     needs: vixl-source
     if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4

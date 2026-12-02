@@ -1,0 +1,124 @@
+// Opt-in controls for a development-signed app under test. Commands are files
+// in this app's own Documents directory, transferred by paired USB services.
+// No listener, system input injection, external code or arbitrary selectors.
+typedef struct TCFile TCFile;
+extern char *getenv(const char *);
+extern int snprintf(char *, unsigned long, const char *, ...);
+extern int sscanf(const char *, const char *, ...);
+extern int strcmp(const char *, const char *);
+extern TCFile *tcFileOpen(const char *, const char *) __asm__("_fopen");
+extern int fclose(TCFile *);
+extern unsigned long tcFileRead(void *, unsigned long, unsigned long, TCFile *) __asm__("_fread");
+extern int tcFilePrint(TCFile *, const char *, ...) __asm__("_fprintf");
+extern int rename(const char *, const char *);
+typedef void (*TCImplementation)(void);
+typedef struct objc_method *TCMethod;
+extern TCMethod class_getInstanceMethod(Class, SEL);
+extern TCMethod class_getClassMethod(Class, SEL);
+extern TCImplementation method_setImplementation(TCMethod, TCImplementation);
+
+@interface NSObject (TCControlClass)
++ (Class)class;
+@end
+@interface NSProcessInfo : NSObject
++ (instancetype)processInfo;
+- (double)systemUptime;
+@end
+@interface NSApplication (TCControlQueue)
++ (instancetype)sharedApplication;
+- (NSWindow *)keyWindow;
+- (void)postEvent:(NSEvent *)event atStart:(BOOL)atStart;
+@end
+@interface NSEvent (TCControlFields)
+@property(weak) NSWindow *window;
+@property NSInteger buttonNumber, clickCount;
+@property unsigned short keyCode;
+@property(copy) id characters, charactersIgnoringModifiers;
+@end
+static NSEvent *(*tcOriginalPoll)(id, SEL, unsigned long long, NSDate *, id, BOOL);
+static CGPoint (*tcOriginalMouse)(id, SEL);
+static CGPoint tcTestPoint;
+static BOOL tcTestPointer;
+static unsigned long long tcLastCommand, tcControlPolls;
+static double tcLastControlRead;
+static char tcControlPath[4096], tcReplyPath[4096], tcReplyTemp[4096];
+
+static CGPoint tcReadMouse(id object, SEL selector) {
+    return tcTestPointer ? tcTestPoint : tcOriginalMouse(object, selector);
+}
+static void tcControlReply(unsigned long long sequence, const char *status) {
+    TCFile *file = tcFileOpen(tcReplyTemp, "w");
+    if (!file) return;
+    tcFilePrint(file, "%llu %s %llu\n", sequence, status, tcControlPolls);
+    fclose(file);
+    rename(tcReplyTemp, tcReplyPath);
+}
+static void tcReadControl(NSApplication *app) {
+    ++tcControlPolls;
+    double now = [[NSProcessInfo processInfo] systemUptime];
+    if (now - tcLastControlRead < 0.05) return;
+    tcLastControlRead = now;
+    TCFile *file = tcFileOpen(tcControlPath, "r");
+    if (!file) return;
+    char line[160] = {0}, command[16] = {0};
+    unsigned long count = tcFileRead(line, 1, sizeof(line) - 1, file);
+    fclose(file);
+    if (!count || count == sizeof(line) - 1 || line[0] < '0' || line[0] > '9') return;
+    unsigned long long sequence = 0;
+    double x = 0, y = 0;
+    int consumed = 0;
+    if (sscanf(line, "%llu %15s %lf %lf %n", &sequence, command, &x, &y, &consumed) != 4 ||
+        !consumed || line[consumed] || sequence <= tcLastCommand) return;
+    tcLastCommand = sequence;
+    if (!__builtin_isfinite(x) || !__builtin_isfinite(y) || x < 0 || x > 1 || y < 0 || y > 1) {
+        tcControlReply(sequence, "invalid_coordinates"); return;
+    }
+    if (!strcmp(command, "status")) { tcControlReply(sequence, "alive"); return; }
+    NSUInteger type = 0;
+    if (!strcmp(command, "move")) type = 5;
+    else if (!strcmp(command, "down")) type = 1;
+    else if (!strcmp(command, "up")) type = 2;
+    else { tcControlReply(sequence, "invalid_command"); return; }
+    NSWindow *window = [app keyWindow];
+    if (!window) { tcControlReply(sequence, "no_window"); return; }
+    CGRect area = [window contentLayoutRect];
+    if (area.size.width <= 0 || area.size.height <= 0) {
+        tcControlReply(sequence, "empty_window"); return;
+    }
+    // Normalized screenshot coordinates use top-left; AppKit uses bottom-left.
+    tcTestPoint = (CGPoint){x * area.size.width, (1 - y) * area.size.height};
+    tcTestPointer = 1;
+    NSEvent *event = [NSEvent new];
+    event.type = type;
+    event.window = window;
+    event.locationInWindow = tcTestPoint;
+    event.buttonNumber = 0;
+    event.clickCount = 1;
+    event.timestamp = now;
+    [app postEvent:event atStart:0];
+    tcControlReply(sequence, "queued");
+}
+static NSEvent *tcControlPoll(id object, SEL selector, unsigned long long mask,
+                            NSDate *date, id mode, BOOL dequeue) {
+    tcReadControl(object);
+    return tcOriginalPoll(object, selector, mask, date, mode, dequeue);
+}
+@interface TCLocalControl : NSObject
+@end
+@implementation TCLocalControl
++ (void)load {
+    const char *enabled = getenv("TCI_LOCAL_CONTROL");
+    const char *home = getenv("HOME");
+    if (!enabled || strcmp(enabled, "1") || !home) return;
+    if (snprintf(tcControlPath, sizeof(tcControlPath), "%s/Documents/TCI-control.in", home) >= (int)sizeof(tcControlPath) ||
+        snprintf(tcReplyPath, sizeof(tcReplyPath), "%s/Documents/TCI-control.out", home) >= (int)sizeof(tcReplyPath) ||
+        snprintf(tcReplyTemp, sizeof(tcReplyTemp), "%s/Documents/TCI-control.tmp", home) >= (int)sizeof(tcReplyTemp)) return;
+    TCMethod poll = class_getInstanceMethod([NSApplication class],
+        @selector(nextEventMatchingMask:untilDate:inMode:dequeue:));
+    TCMethod mouse = class_getClassMethod([NSEvent class], @selector(mouseLocation));
+    if (!poll || !mouse) return;
+    tcOriginalMouse = (void *)method_setImplementation(mouse, (TCImplementation)tcReadMouse);
+    tcOriginalPoll = (void *)method_setImplementation(poll, (TCImplementation)tcControlPoll);
+    tcControlReply(0, "ready");
+}
+@end

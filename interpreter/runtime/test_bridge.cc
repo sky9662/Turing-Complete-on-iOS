@@ -6,6 +6,10 @@
 #include <stdexcept>
 #include <unistd.h>
 #include <time.h>
+#include <pthread.h>
+
+extern "C" __attribute__((noinline, visibility("default"), noreturn))
+void wrap_pthread_exit(void *value) { pthread_exit(value); }
 
 extern "C" __attribute__((noinline, visibility("default")))
 int wrap_nanosleep(uint32_t seconds, uint32_t nanoseconds) {
@@ -96,6 +100,29 @@ int main() {
         }
         check(release(sleep_code, sizeof(sleep_words)), "sleep fixture free");
         std::puts("PASS: known BLR sleep callback, native result and invalid timespec");
+        // Independent guest forwards its input to the exact native exit entry.
+        // pthread_join must observe that value, and another bridge operation
+        // after joining proves that the registry mutex was released.
+        const uint32_t exit_words[] = {0xaa0103e0u, 0xd63f0080u, 0xd4400000u};
+        const auto exit_code = allocate(sizeof(exit_words));
+        std::memcpy(reinterpret_cast<void *>(exit_code), exit_words, sizeof(exit_words));
+        check(transition(exit_code, sizeof(exit_words), true), "exit fixture seal");
+        struct ExitContext { uintptr_t entry; bool returned = false; } context{exit_code};
+        pthread_t worker;
+        check(pthread_create(&worker, nullptr, [](void *argument) -> void * {
+            auto &context = *static_cast<ExitContext *>(argument);
+            TCIFrame frame{}; frame.x[0] = context.entry; frame.x[1] = 0x1234;
+            frame.x[4] = reinterpret_cast<uintptr_t>(&wrap_pthread_exit);
+            TCIEnter(&frame, TCIInvoke, 0);
+            context.returned = true;
+            return nullptr;
+        }, &context) == 0, "exit worker create");
+        void *exit_value = nullptr;
+        check(pthread_join(worker, &exit_value) == 0, "exit worker join");
+        check(exit_value == reinterpret_cast<void *>(0x1234) && !context.returned,
+              "guest thread exit did not preserve value or returned");
+        check(release(exit_code, sizeof(exit_words)), "thread exit retained registry lock/region");
+        std::puts("PASS: known thread exit preserves join value, never returns, releases simulator and registry");
         const auto p = allocate(64, TCIPersistent, 1);
         check(allocate(64, TCIPersistent, 1) == p, "persistent identity changed");
         check(allocate(64, TCIPersistent, 2) != p && !release(p, 64), "persistent owner/lifetime");
