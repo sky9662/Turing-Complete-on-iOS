@@ -92,13 +92,18 @@ def prepare(source, output, report, trampoline):
     section.alignment = 2
     section += lief.MachO.Section.FLAGS.SOME_INSTRUCTIONS
     section += lief.MachO.Section.FLAGS.PURE_INSTRUCTIONS
-    added = b.add_section(section)
-    if added is None: raise ValueError('could not allocate static adapter section')
+    # Adding a section to __TEXT can put its bytes in front of __text
+    # while appending its descriptor last. dyld rejects that ordering.
+    segment = lief.MachO.SegmentCommand('__TCI')
+    segment.init_protection = segment.max_protection = 5  # read + execute
+    segment.add_section(section)
+    if b.add(segment) is None: raise ValueError('could not allocate static adapter segment')
     if b.add_library(LIBRARY) is None: raise ValueError('could not add bridge dependency')
     # Reacquire addresses after load-command growth/section relocation.
-    added = b.get_section('__tci')
+    added = b.get_segment('__TCI').get_section('__tci')
     legacy_stub = stub_for(b, '_pthread_jit_write_protect_np')
     exit_stub = stub_for(b, '_exit')
+    expected_adapter = bytearray(code)
     modified_text = bytearray(text_before)
     text_section = b.get_section('__text')
     if bytes(text_section.content) != text_before: raise ValueError('unexpected original instruction change during relocation')
@@ -112,7 +117,10 @@ def prepare(source, output, report, trampoline):
         modified_text[offset:offset + 4] = patch
         for suffix, target in (('_resolve', legacy_stub), ('_exit', exit_stub)):
             location = added.virtual_address + offsets[name + suffix]
-            b.patch_address(location, list(branch(location, target, True)))
+            call = branch(location, target, True)
+            b.patch_address(location, list(call))
+            pos = offsets[name + suffix]
+            expected_adapter[pos:pos + 4] = call
         hooks.append(symbol)
     # The obsolete platform API is not stubbed. Its import slot now performs
     # real dlsym resolution for the static adapter, with a two-argument ABI.
@@ -124,6 +132,17 @@ def prepare(source, output, report, trampoline):
     output.chmod(source.stat().st_mode & 0o777)
     try:
         result_owner, result = arm_binary(output)
+        for seg in result.segments:
+            end = seg.virtual_address
+            for sec in seg.sections:
+                if sec.virtual_address < end or sec.virtual_address + sec.size > seg.virtual_address + seg.virtual_size:
+                    raise ValueError('out-of-order or out-of-bounds section in ' + seg.name)
+                end = sec.virtual_address + sec.size
+        adapter = result.get_segment('__TCI')
+        if adapter is None or adapter.init_protection != 5 or adapter.max_protection != 5:
+            raise ValueError('unexpected adapter segment protections')
+        if bytes(adapter.get_section('__tci').content) != expected_adapter:
+            raise ValueError('unexpected adapter instructions or call targets')
         if bytes(result.get_section('__text').content) != bytes(modified_text): raise ValueError('unplanned original code changes')
         for name, data in other_text.items():
             if bytes(result.get_section(name).content) != data: raise ValueError('original import stubs changed unexpectedly')
