@@ -10,6 +10,7 @@
 @property double timestamp;
 @property(weak) id window;
 @property NSInteger buttonNumber, clickCount;
+@property(copy) NSString *characters;
 + (CGPoint)mouseLocation;
 @end
 @implementation NSEvent
@@ -48,7 +49,20 @@ static NSWindow *window;
 @implementation NSRunningApplication @end
 @interface NSScreen : NSObject @end
 @implementation NSScreen @end
-@interface NSView : NSObject
+static NSMutableString *insertedText;
+@interface NSResponder : NSObject
+- (void)insertText:(id)text replacementRange:(NSRange)range;
+@end
+@interface NSResponder (TCTestText)
+- (void)interpretKeyEvents:(NSArray *)events;
+@end
+@implementation NSResponder
+- (void)insertText:(id)text replacementRange:(NSRange)range {
+    if(range.location!=NSNotFound || range.length!=0)abort();
+    [insertedText appendString:text];
+}
+@end
+@interface NSView : NSResponder
 - (id)hitTest:(CGPoint)point;
 - (void)rightMouseDown:(NSEvent *)event;
 - (void)rightMouseUp:(NSEvent *)event;
@@ -110,6 +124,21 @@ int main(int argc,char **argv) { @autoreleasepool {
     check(releasePointer!=NULL);CGPoint handedOff=releasePointer();
     check(handedOff.x==70 && handedOff.y==80);
     CGPoint real=[NSEvent mouseLocation];check(real.x==40 && real.y==50);
+    insertedText=[NSMutableString new];NSResponder *responder=[NSResponder new];
+    for(NSString *text in @[@"2", @"中", @"🙂"]) {
+        NSEvent *key=[NSEvent new];key.type=10;key.characters=text;
+        [responder interpretKeyEvents:@[key]];
+    }
+    check([insertedText isEqualToString:@"2中🙂"]);
+    for(NSString *text in @[@"\r", @"\t", @"\x7f", @"\uf704"]) {
+        NSEvent *key=[NSEvent new];key.type=10;key.characters=text;
+        [responder interpretKeyEvents:@[key]];
+    }
+    for(NSNumber *flags in @[@(1u<<18), @(1u<<20)]) {
+        NSEvent *key=[NSEvent new];key.type=10;key.characters=@"c";key.modifierFlags=flags.unsignedLongValue;
+        [responder interpretKeyEvents:@[key]];
+    }
+    check([insertedText isEqualToString:@"2中🙂"]);
     for(NSString *command in @[@"8 move nan 0\n",@"9 execute 0 0\n"]) {
         [command writeToFile:input atomically:YES encoding:NSUTF8StringEncoding error:NULL];
         [NSThread sleepForTimeInterval:.06];

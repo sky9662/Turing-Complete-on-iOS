@@ -90,8 +90,8 @@ static void tcReadControl(NSApplication *app) {
     }
     if (!strcmp(command, "status")) { tcControlReply(sequence, "alive"); return; }
 #if TCI_TOUCH_CONTROLS
-    const char *uiActions[] = {"controls_show", "controls_hide", "controls_edit", "controls_done", "controls_menu", "controls_pick", "controls_move", "controls_revert", "controls_save", "control_key", "control_mouse", "control_move", "control_scroll"};
-    for (int i = 0; i < 13; ++i) {
+    const char *uiActions[] = {"controls_show", "controls_hide", "controls_edit", "controls_done", "controls_menu", "controls_pick", "controls_move", "controls_revert", "controls_save", "control_key", "control_mouse", "control_move", "control_scroll", "control_char", "controls_wasd", "controls_bind", "controls_press"};
+    for (int i = 0; i < (int)(sizeof(uiActions) / sizeof(uiActions[0])); ++i) {
         if (!strcmp(command, uiActions[i])) {
             tcControlReply(sequence, TCTouchControlsTestAction(i + 1, x, y) ? "queued" : "control_rejected");
             return;

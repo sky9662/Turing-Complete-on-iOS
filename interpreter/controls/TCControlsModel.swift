@@ -56,7 +56,7 @@ import Foundation
             key(.key(0x12), 0.12, 0.78), key(.key(0x20), 0.22, 0.88),
             key(.key(0x0D), 0.93, 0.27), key(.key(0x75), 0.93, 0.40),
             key(.mouseLeft, 0.91, 0.72, 1.2), key(.mouseRight, 0.82, 0.87, 1.1),
-            key(.keyboard, 0.93, 0.11), key(.keyStick(.arrows), 0.12, 0.48, 1.2)
+            key(.keyboard, 0.93, 0.11), key(.keyStick(.wasd), 0.12, 0.48, 1.2)
         ]
     }
     var editorState: BCDTouchEditorState {

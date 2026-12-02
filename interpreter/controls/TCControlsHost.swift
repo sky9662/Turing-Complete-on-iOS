@@ -225,6 +225,20 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
         case 11: TCControlMouse(x >= 0.5 ? 1 : 0, y >= 0.5 ? 1 : 0)
         case 12: TCControlMove((x - 0.5) * 400, (y - 0.5) * 400)
         case 13: TCControlScroll((x - 0.5) * 100, (y - 0.5) * 100)
+        case 14:
+            guard let scalar = UnicodeScalar(Int((x * 0x10ffff).rounded())) else { return 0 }
+            String(scalar).withCString { TCControlText($0) }
+        case 15:
+            guard model.editing, let id = model.selected else { return 0 }
+            model.setAction(id, .keyStick(.wasd))
+        case 16:
+            guard model.editing, let id = model.selected else { return 0 }
+            model.setAction(id, .key(Int32((x * 255).rounded())))
+        case 17:
+            let index = Int((x * 63).rounded())
+            guard !model.editing, model.items.indices.contains(index) else { return 0 }
+            guard !model.items[index].action.isStick else { return 0 }
+            BCDTouchRules.press(model.items[index].action, down: y >= 0.5).forEach(model.send)
         default: return 0
         }
         return 1

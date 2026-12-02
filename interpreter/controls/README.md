@@ -15,6 +15,10 @@ The upstream editor supports adding, removing, rebinding, resizing, dragging,
 multi-selecting, locking and layering keys, changing labels/shapes and tap-to-hold.
 Controller-only tabs/focus and engine-specific look preferences are excluded.
 Keyboard and mouse events go to the existing AppKit compatibility classes.
+Printable key characters use the normal `interpretKeyEvents:` to
+`insertText:replacementRange:` path; native tests include Unicode, function-key
+exclusion and Ctrl/Command shortcut exclusion. The keyboard stick defaults to
+WASD for the game's map controls; existing user layouts retain their bindings.
 The existing mouse owner and cursor are reused. All other screen regions pass
 touches through to the game. It uses ordinary signed UIKit/SwiftUI code.
 
