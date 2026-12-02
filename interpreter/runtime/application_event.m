@@ -66,6 +66,8 @@ typedef _Bool BOOL;
 @interface NSRunningApplication : NSObject
 @end
 @interface NSScreen : NSObject
++ (instancetype)mainScreen;
+- (CGRect)frame;
 - (id)localizedName;
 @end
 static BOOL tcRunStopped;
@@ -108,9 +110,16 @@ static id tcLaunchObserver;
 
 @interface NSWindow : NSObject
 - (double)backingScaleFactor;
+- (id)contentView;
+- (CGRect)contentLayoutRect;
+@end
+@interface UIView : NSObject
+- (CGRect)frame;
+- (CGRect)bounds;
 @end
 @interface NSView : NSObject
 - (NSWindow *)window;
+- (UIView *)hostView;
 @end
 @interface UIScreen : NSObject
 + (instancetype)mainScreen;
@@ -128,6 +137,24 @@ static CGRect tcScaleRectangle(CGRect rect, double scale) {
     return rect;
 }
 @implementation NSView (TCBackingCoordinates)
+- (CGRect)frame {
+    CGRect rect = [[self hostView] frame];
+    NSWindow *window = [self window];
+    if ((rect.size.width <= 0 || rect.size.height <= 0) && [window contentView] == self) {
+        rect = [window contentLayoutRect];
+        if (rect.size.width <= 0 || rect.size.height <= 0)
+            rect = [[NSScreen mainScreen] frame];
+    }
+    return rect;
+}
+- (CGRect)bounds {
+    CGRect rect = [[self hostView] bounds];
+    if (rect.size.width <= 0 || rect.size.height <= 0) {
+        rect = [self frame];
+        rect.origin = (CGPoint){0, 0};
+    }
+    return rect;
+}
 - (CGRect)convertRectToBacking:(CGRect)rect {
     return tcScaleRectangle(rect, tcViewBackingScale(self));
 }

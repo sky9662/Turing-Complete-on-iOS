@@ -74,6 +74,9 @@ Finished-launching state follows the actual application launch notification.
 It is an optional dependency for the owned local app copy.
 View backing-coordinate conversion uses the attached window's display scale,
 falling back to the UIKit screen's actual scale before attachment.
+Frame and bounds queries read the live UIKit host view. Before root-view layout,
+the root content view uses the window's content area or actual screen area.
+This avoids reporting an empty cached AppKit frame during GLFW initialization.
 
 The observed BLR transfer to an exact exported wrap_nanosleep entry is handled
 as a POSIX sleep operation with two unsigned 32-bit arguments and a local
