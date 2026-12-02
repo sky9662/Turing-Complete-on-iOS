@@ -51,7 +51,7 @@ plutil -replace CFBundleExecutable -string TCEvents "$events/Info.plist"
 plutil -replace CFBundleIdentifier -string com.sky9662.tcevents "$events/Info.plist"
 xcrun vtool -show-build "$events/TCEvents" | grep -i 'platform IOS'
 # Test the core, including rejected control transfers and bounded loops.
-xcrun --sdk macosx clang++ -target arm64-apple-macos14.0 "${flags[@]}" -DTCI_TEST -DTCI_INSTRUCTION_BUDGET=1000000 "$repo/interpreter/runtime/bridge.cc" "$repo/interpreter/runtime/test_bridge.cc" "$libraries/macosx/libvixl.a" -o "$out/core-test"
+xcrun --sdk macosx clang++ -target arm64-apple-macos14.0 "${flags[@]}" -DTCI_TEST -DTCI_INSTRUCTION_BUDGET=1000000 "$repo/interpreter/runtime/bridge.cc" "$repo/interpreter/runtime/test_bridge.cc" "$libraries/macosx/libvixl.a" -Wl,-export_dynamic -o "$out/core-test"
 "$out/core-test"
 python3 -m venv "$out/python"
 "$out/python/bin/python" -m pip install --disable-pip-version-check lief==1.0.0

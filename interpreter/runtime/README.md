@@ -73,7 +73,13 @@ NSApplication run/stop loop backed by the existing event-polling implementation.
 Finished-launching state follows the actual application launch notification.
 It is an optional dependency for the owned local app copy.
 
-External interpreted transfers remain rejected. Diagnostics record the previous
+The observed BLR transfer to an exact exported wrap_nanosleep entry is handled
+as a POSIX sleep operation with two unsigned 32-bit arguments and a local
+timespec/remainder. The result is returned through W0 and execution resumes
+at guest LR. No arbitrary native target is called. Native comparison covers
+zero/short sleeps and an invalid timespec.
+
+Other external interpreted transfers remain rejected. Diagnostics record the previous
 branch category and register, entry-register matches and a resolved native
 symbol/image name when available. They contain no generated instruction bytes
 or raw addresses and must stay local with other device records.

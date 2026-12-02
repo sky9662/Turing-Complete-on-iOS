@@ -5,6 +5,14 @@
 #include <cstring>
 #include <stdexcept>
 #include <unistd.h>
+#include <time.h>
+
+extern "C" __attribute__((noinline, visibility("default")))
+int wrap_nanosleep(uint32_t seconds, uint32_t nanoseconds) {
+    const timespec requested {static_cast<time_t>(seconds), static_cast<long>(nanoseconds)};
+    timespec remaining {};
+    return nanosleep(&requested, &remaining);
+}
 
 static void check(bool value, const char *message) { if (!value) throw std::runtime_error(message); }
 static uintptr_t allocate(size_t size, uint32_t op = TCIAllocate, uint64_t owner = 0) {
@@ -68,6 +76,26 @@ int main() {
             check(TCIEnter(&frame, TCIInvoke, 0) != 0, "external/system/unknown/callee/budget failure accepted");
         }
         check(release(tests, 8), "negative fixture free");
+        // Independently assembled A64: save FP/LR, zero seconds, BLR x4,
+        // restore FP/LR and return. The target is static native code.
+        const uint32_t sleep_words[] = {
+            0xa9bf7bfdu, 0x910003fdu, 0x52800000u,
+            0xd63f0080u, 0xa8c17bfdu, 0xd65f03c0u
+        };
+        const auto sleep_code = allocate(sizeof(sleep_words));
+        std::memcpy(reinterpret_cast<void *>(sleep_code), sleep_words, sizeof(sleep_words));
+        check(transition(sleep_code, sizeof(sleep_words), true), "sleep fixture seal");
+        for (uint32_t nanoseconds : {0u, 1u, 1000000000u}) {
+            const int expected = wrap_nanosleep(0, nanoseconds);
+            TCIFrame callback{};
+            callback.x[0] = sleep_code;
+            callback.x[1] = nanoseconds;
+            callback.x[4] = reinterpret_cast<uintptr_t>(&wrap_nanosleep);
+            check(TCIEnter(&callback, TCIInvoke, 0) == 0, "known sleep callback rejected");
+            check(static_cast<uint32_t>(callback.x[0]) == static_cast<uint32_t>(expected), "sleep callback result differs");
+        }
+        check(release(sleep_code, sizeof(sleep_words)), "sleep fixture free");
+        std::puts("PASS: known BLR sleep callback, native result and invalid timespec");
         const auto p = allocate(64, TCIPersistent, 1);
         check(allocate(64, TCIPersistent, 1) == p, "persistent identity changed");
         check(allocate(64, TCIPersistent, 2) != p && !release(p, 64), "persistent owner/lifetime");
