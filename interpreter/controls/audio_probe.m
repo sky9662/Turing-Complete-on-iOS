@@ -2,7 +2,6 @@
 // Copyright 2026 sky9662
 // Synthetic, silent OpenAL lifecycle probe. No game bytes or API interposition.
 #import <Foundation/Foundation.h>
-#import <dispatch/dispatch.h>
 #include <dlfcn.h>
 #include <unistd.h>
 #include <stdatomic.h>
@@ -10,18 +9,11 @@
 
 typedef unsigned int ALName;
 typedef int ALInt;
-typedef char ALBool;
-typedef void ALDevice;
 typedef void ALContext;
 static atomic_bool probeRunning;
 static void *alLibrary;
 #define FN(result, name, args) static result (*p_##name) args
-FN(ALDevice *, alcOpenDevice, (const char *));
-FN(ALContext *, alcCreateContext, (ALDevice *, const ALInt *));
 FN(ALContext *, alcGetCurrentContext, (void));
-FN(ALBool, alcMakeContextCurrent, (ALContext *));
-FN(void, alcDestroyContext, (ALContext *));
-FN(ALBool, alcCloseDevice, (ALDevice *));
 FN(void, alGenSources, (ALInt, ALName *));
 FN(void, alDeleteSources, (ALInt, const ALName *));
 FN(void, alGenBuffers, (ALInt, ALName *));
@@ -40,8 +32,7 @@ static BOOL loadAPI(void) {
     alLibrary = dlopen("/System/Library/Frameworks/OpenAL.framework/OpenAL", RTLD_NOW | RTLD_LOCAL);
     if (!alLibrary) return NO;
 #define LOAD(name) p_##name = dlsym(alLibrary, #name); if (!p_##name) return NO
-    LOAD(alcOpenDevice); LOAD(alcCreateContext); LOAD(alcGetCurrentContext);
-    LOAD(alcMakeContextCurrent); LOAD(alcDestroyContext); LOAD(alcCloseDevice);
+    LOAD(alcGetCurrentContext);
     LOAD(alGenSources); LOAD(alDeleteSources); LOAD(alGenBuffers); LOAD(alDeleteBuffers);
     LOAD(alBufferData); LOAD(alSourceQueueBuffers); LOAD(alSourceUnqueueBuffers);
     LOAD(alSourcePlay); LOAD(alSourceStop); LOAD(alSourcei); LOAD(alGetSourcei); LOAD(alGetError);
@@ -55,20 +46,16 @@ static void saveProbe(NSMutableDictionary *report, NSString *phase) {
     [data writeToFile:[home stringByAppendingPathComponent:@"Documents/TCI-audio-probe.json"] options:NSDataWritingAtomic error:NULL];
 }
 static void runProbe(void) {
-    NSMutableDictionary *report = [@{@"schema":@1, @"run_id":[NSUUID UUID].UUIDString, @"synthetic_silent_pcm":@YES, @"completed":@NO,
+    NSMutableDictionary *report = [@{@"schema":@1, @"fixture_revision":@2, @"run_id":[NSUUID UUID].UUIDString, @"synthetic_silent_pcm":@YES, @"completed":@NO,
         @"changes_game_audio_api":@NO} mutableCopy];
     saveProbe(report, @"load-api");
     if (!loadAPI()) { saveProbe(report, @"unavailable"); atomic_store(&probeRunning, false); return; }
     ALContext *previous = p_alcGetCurrentContext();
-    ALDevice *device = p_alcOpenDevice(NULL);
-    if (!device) { saveProbe(report, @"open-device-failed"); atomic_store(&probeRunning, false); return; }
-    ALContext *context = p_alcCreateContext(device, NULL);
-    if (!context || !p_alcMakeContextCurrent(context)) {
-        saveProbe(report, @"make-context-failed");
-        p_alcMakeContextCurrent(previous);
-        if (context) p_alcDestroyContext(context);
-        p_alcCloseDevice(device); atomic_store(&probeRunning, false); return;
-    }
+    report[@"uses_existing_context"] = @YES;
+    report[@"changes_current_context"] = @NO;
+    if (!previous) { saveProbe(report, @"no-current-context"); atomic_store(&probeRunning, false); return; }
+    ALInt priorError = p_alGetError(); report[@"preexisting_error"] = @(priorError);
+    if (priorError) { saveProbe(report, @"preexisting-error"); atomic_store(&probeRunning, false); return; }
     NSMutableArray *cases = [NSMutableArray new]; report[@"cases"] = cases;
     NSData *silence = [NSData dataWithBytes:(short[2]){0,0} length:4];
     NSData *pcm = [NSMutableData dataWithLength:100096];
@@ -105,19 +92,12 @@ static void runProbe(void) {
         p_alDeleteSources(1, &source); p_alDeleteBuffers(1, &buffer);
         test[@"delete_error"] = @(p_alGetError());
     }
-    // Restore the game's original context before potentially blocking teardown.
-    report[@"original_context_restored"] = @(p_alcMakeContextCurrent(previous) != 0);
-    // The context-sensitive test runs synchronously on the game/UI thread, so
-    // no game audio call can interleave with our temporary current context.
-    // Only teardown moves to a worker after restoring the original context.
-    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
-        @autoreleasepool {
-            saveProbe(report, @"destroy-test-context"); p_alcDestroyContext(context);
-            saveProbe(report, @"close-test-device"); report[@"device_closed"] = @(p_alcCloseDevice(device) != 0);
-            report[@"completed"] = @YES; saveProbe(report, @"complete");
-            atomic_store(&probeRunning, false);
-        }
-    });
+    // All source/buffer objects above belong only to this fixture. The current
+    // context and its device are never replaced or closed (iOS may support only
+    // one output device). No game audio call interleaves on the UI thread.
+    report[@"original_context_unchanged"] = @(p_alcGetCurrentContext() == previous);
+    report[@"completed"] = @YES; saveProbe(report, @"complete");
+    atomic_store(&probeRunning, false);
 }
 int TCAudioProbeStart(void) {
     if (!NSThread.isMainThread || ![NSProcessInfo.processInfo.environment[@"TCI_AUDIO_PROBE"] isEqualToString:@"1"] ||
