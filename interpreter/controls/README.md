@@ -38,7 +38,9 @@ to off without changing their keys or positions.
 Development-only TCI_AUDIO_PROBE=1 enables a synthetic silent OpenAL lifecycle
 probe through the app-local audio_probe command. It uses a separate context and
 generated zero PCM, records native error codes after stop/unqueue/refill/detach,
-restores the previous context before teardown, and never replaces a game API.
+restores the previous context before worker-thread teardown, and never replaces
+a game API. Context-sensitive operations run on the game/UI thread so game audio
+calls cannot interleave with the temporary context.
 Run only with game audio muted. TCI-audio-probe.json records progress before
 potentially blocking native cleanup; compilation is not a device audio result.
 
