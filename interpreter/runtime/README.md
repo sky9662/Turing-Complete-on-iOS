@@ -123,6 +123,11 @@ arguments or pointer are forwarded to clock_gettime. Native comparison checks
 the result against a bracketing realtime interval and rejects both an interior
 symbol address and a non-call branch to the same entry.
 
+At the unchanged instruction limit, the local journal records total dispatches,
+successful positive-duration sleeps and dispatches since the last such sleep.
+These counters distinguish waiting workers from uninterrupted computation;
+they do not reset or increase the instruction budget or admit another callback.
+
 Other external interpreted transfers remain rejected. Diagnostics record the previous
 branch category and register, entry-register matches and a resolved native
 symbol/image name when available. They contain no generated instruction bytes

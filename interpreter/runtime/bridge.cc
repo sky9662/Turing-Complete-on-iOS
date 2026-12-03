@@ -91,7 +91,8 @@ public:
     void VisitReserved(const Instruction *) override { reject("reserved_instruction"); }
 };
 
-bool handle_sleep_callback(CheckedSimulator &sim, uint32_t previous_word) {
+bool handle_sleep_callback(CheckedSimulator &sim, uint32_t previous_word, bool &completed_positive_sleep) {
+    completed_positive_sleep = false;
     // Only the observed BLR call to an exact exported wrapper entry qualifies.
     if ((previous_word & 0xfffffc1f) != 0xd63f0000) return false;
     const auto pc = reinterpret_cast<const void *>(sim.ReadPc());
@@ -113,6 +114,7 @@ bool handle_sleep_callback(CheckedSimulator &sim, uint32_t previous_word) {
     const timespec requested {static_cast<time_t>(seconds), static_cast<long>(nanoseconds)};
     timespec remaining {};
     const int result = nanosleep(&requested, &remaining);
+    completed_positive_sleep = result == 0 && (seconds != 0 || nanoseconds != 0);
     sim.WriteWRegister(0, static_cast<uint32_t>(result));
     sim.WritePc(reinterpret_cast<const Instruction *>(sim.ReadXRegister(30)));
     return true;
@@ -210,13 +212,26 @@ void invoke(TCIFrame &frame) {
     sim->ReadFpcr().SetRawValue(static_cast<uint32_t>(frame.fpcr));
     sim->WritePc(reinterpret_cast<const Instruction *>(entry));
     uint64_t steps = 0;
+    uint64_t completed_sleeps = 0, last_completed_sleep_step = 0;
     uint32_t previous_word = 0;
     for (; sim->ReadPc() != Simulator::kEndOfSimAddress; ++steps) {
         const uintptr_t pc = reinterpret_cast<uintptr_t>(sim->ReadPc());
         const uintptr_t start = base + region.committed_begin;
-        if (steps == instruction_budget) reject("instruction_budget");
+        if (steps == instruction_budget) {
+            log("instruction_budget_total_steps", steps);
+            log("instruction_budget_completed_sleeps", completed_sleeps);
+            log("instruction_budget_steps_since_sleep", steps - last_completed_sleep_step);
+            reject("instruction_budget");
+        }
         if (pc % 4 || pc < start || pc - start > region.committed_size - 4) {
-            if (handle_sleep_callback(*sim, previous_word)) continue;
+            bool completed_positive_sleep = false;
+            if (handle_sleep_callback(*sim, previous_word, completed_positive_sleep)) {
+                if (completed_positive_sleep) {
+                    ++completed_sleeps;
+                    last_completed_sleep_step = steps;
+                }
+                continue;
+            }
             if (handle_clock_callback(*sim, previous_word)) continue;
             handle_thread_exit_callback(*sim, previous_word);
             log("external_transfer_steps", steps);
