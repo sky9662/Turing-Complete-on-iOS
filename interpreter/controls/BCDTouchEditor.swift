@@ -4,7 +4,7 @@
 // Portions copyright 2026 sky9662: multiselect and alignment guides in the touch-control editor, from thebcd69/bcd-games pull request #69
 // Portions copyright 2026 creeper4004: colour profiles and Settings > Appearance, from thebcd69/bcd-games pull request #27; GPL-3.0-only, modified for BCD in November 2026. See THIRD-PARTY-NOTICES.md.
 
-// Modified 2026-12-03: keyboard/mouse tabs only for the Turing Complete adapter.
+// Modified 2026-12-03: keyboard/mouse tabs and optional grid for the local adapter.
 import SwiftUI
 import UIKit
 
@@ -43,6 +43,7 @@ struct BCDTouchEditorState: Equatable {
     var padLinks: [String] = []
     /// The layout differs from when the editor opened.
     var changed = false
+    var gridSnap = false
 }
 
 @MainActor protocol BCDTouchEditorActions: BCDTouchArranging, BCDTouchLayoutActions {
@@ -64,6 +65,7 @@ struct BCDTouchEditorState: Equatable {
     /// Words drawn on the control in place of its label (cleaned: BCDTouchText); nil or empty: its label again.
     func setCustomText(_ id: UUID, _ text: String?)
     func setOpacity(_ value: Double)
+    func setGridSnap(_ value: Bool)
     func setLayoutScale(_ value: Double)
     /// What is on screen becomes a new layout of its own (named BCDTouchLayouts.nextName).
     func saveAsNewLayout()
@@ -74,6 +76,7 @@ struct BCDTouchEditorState: Equatable {
 }
 
 extension BCDTouchEditorActions {
+    func setGridSnap(_ value: Bool) {}
     func setGroupAverageScale(_ ids: Set<UUID>, _ average: Double) {
         ids.forEach { setScale($0, average) }
     }
@@ -224,6 +227,7 @@ struct BCDTouchEditor: View {
                     layoutsOpen.toggle()
                 }
             }
+            barButton("Grid", "grid", on: state.gridSnap) { actions.setGridSnap(!state.gridSnap) }
             barButton("Revert", "arrow.uturn.backward", enabled: state.changed) { actions.revert() }
             Button {
                 BCDTouchHaptic.tap()

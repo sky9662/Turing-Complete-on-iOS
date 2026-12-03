@@ -11,10 +11,23 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
 
 @MainActor private struct TCControlsRoot: View {
     @ObservedObject var model: TCControlsModel
+    @State private var showsGestureHint = true
     var body: some View {
         GeometryReader { geometry in
             let screen = geometry.size
             ZStack(alignment: .topLeading) {
+                if model.editing && model.gridSnap {
+                    Canvas { context, size in
+                        var lines = Path()
+                        for x in stride(from: 0.0, through: Double(size.width), by: 20) {
+                            lines.move(to: CGPoint(x: x, y: 0)); lines.addLine(to: CGPoint(x: x, y: size.height))
+                        }
+                        for y in stride(from: 0.0, through: Double(size.height), by: 20) {
+                            lines.move(to: CGPoint(x: 0, y: y)); lines.addLine(to: CGPoint(x: size.width, y: y))
+                        }
+                        context.stroke(lines, with: .color(BCDStyle.lavender.opacity(0.18)), lineWidth: 0.5)
+                    }.allowsHitTesting(false)
+                }
                 if model.fullScreenTrackpad && !model.editing && !model.menu && !model.help && !model.cloud {
                     // Below virtual keys and the toolbar, which keep their hit targets.
                     TCTouchpadSurface(sensitivity: model.sensitivity)
@@ -23,7 +36,8 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                 if (model.visible || model.editing) && !model.menu && !model.help {
                     BCDTouchLayer(items: model.items, screen: screen, layoutScale: model.layoutScale,
                         opacity: model.editing ? 1 : model.opacity, editing: model.editing,
-                        selected: model.selected, selectedIDs: model.selectedIDs, input: model, arranging: model)
+                        selected: model.selected, selectedIDs: model.selectedIDs,
+                        alignmentX: model.alignmentX, alignmentY: model.alignmentY, input: model, arranging: model)
                 }
                 if model.visible && model.trackpad && !model.fullScreenTrackpad && !model.editing {
                     let pad = tcPadRect(screen, BCDTouchSafeArea.uiInsets())
@@ -36,7 +50,7 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                 }
                 if model.editing {
                     BCDTouchEditor(state: model.editorState, screen: screen, insets: BCDTouchSafeArea.insets(), actions: model)
-                } else {
+                } else if model.toolbarVisible {
                     VStack {
                         HStack(spacing: 8) {
                             Button { model.setVisible(!model.visible) } label: { Label(model.visible ? "Hide controls" : "Controls", systemImage: "hand.draw") }
@@ -52,10 +66,10 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                     }.frame(maxWidth: .infinity).padding(.top, BCDTouchSafeArea.uiInsets().top + 8)
                 }
                 if model.menu && !model.editing {
-                    Color.black.opacity(0.18).onTapGesture { model.menu = false }
+                    Color.black.opacity(0.18).onTapGesture { model.menu = false; model.toolbarVisible = false }
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
-                            HStack { Text("Touch controls").font(BCDStyle.heading()); Spacer(); Button("Done") { model.menu = false } }
+                            HStack { Text("Touch controls").font(BCDStyle.heading()); Spacer(); Button("Done") { model.menu = false; model.toolbarVisible = false } }
                             BCDTouchMenuSection(state: model.menuState, actions: model, opened: {})
                             Toggle("Small trackpad", isOn: Binding(get: { model.trackpad }, set: { model.setTrackpad($0) })).disabled(model.fullScreenTrackpad)
                             Toggle("Full-screen trackpad", isOn: Binding(get: { model.fullScreenTrackpad }, set: { model.setFullScreenTrackpad($0) }))
@@ -72,10 +86,17 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                     }.frame(width: min(400, screen.width - 24), height: min(600, screen.height - 110))
                         .background(BCDTouchPanelBackground()).position(x: screen.width / 2, y: screen.height / 2)
                 }
+                if showsGestureHint && !model.toolbarVisible && !model.editing && !model.menu && !model.cloud {
+                    Text("Three-finger tap for controls")
+                        .font(BCDStyle.label(13)).foregroundStyle(BCDStyle.textSoft)
+                        .padding(8).background(BCDStyle.surface.opacity(0.85), in: Capsule())
+                        .frame(maxWidth: .infinity).padding(.top, 12).allowsHitTesting(false)
+                        .task { try? await Task.sleep(nanoseconds: 5_000_000_000); showsGestureHint = false }
+                }
             }.frame(width: screen.width, height: screen.height).transaction { $0.animation = nil }
         }.ignoresSafeArea().preferredColorScheme(.dark)
-        .sheet(isPresented: $model.help) { TCControlsLegal() }
-        .sheet(isPresented: $model.cloud) { TCCloudView() }
+        .sheet(isPresented: $model.help, onDismiss: { model.toolbarVisible = false }) { TCControlsLegal() }
+        .sheet(isPresented: $model.cloud, onDismiss: { model.toolbarVisible = false }) { TCCloudView() }
     }
 }
 
@@ -150,7 +171,7 @@ private final class TCTouchpadView: UIView {
 
 // Direct mode passes uncovered regions to the game. Full-screen relative mode
 // instead routes them to the trackpad beneath the visible controls and toolbar.
-@MainActor final class TCControlsContainer: UIView, UITextFieldDelegate {
+@MainActor final class TCControlsContainer: UIView, UITextFieldDelegate, UIGestureRecognizerDelegate {
     let model = TCControlsModel()
     private var host: UIHostingController<TCControlsRoot>!
     private let keyboardField = UITextField(frame: CGRect(x: 0, y: 0, width: 1, height: 1))
@@ -170,14 +191,27 @@ private final class TCTouchpadView: UIView {
             if self.keyboardField.isFirstResponder { self.keyboardField.resignFirstResponder() } else { self.keyboardField.becomeFirstResponder() }
         }
         NotificationCenter.default.addObserver(self, selector: #selector(resign), name: UIApplication.willResignActiveNotification, object: nil)
+        let menuTap = UITapGestureRecognizer(target: self, action: #selector(threeFingerTap(_:)))
+        menuTap.numberOfTouchesRequired = 3; menuTap.numberOfTapsRequired = 1
+        menuTap.delaysTouchesBegan = false; menuTap.delaysTouchesEnded = false
+        menuTap.cancelsTouchesInView = true; menuTap.delegate = self
+        root.addGestureRecognizer(menuTap)
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { NotificationCenter.default.removeObserver(self) }
-    @objc private func resign() { TCControlReset(); model.persist() }
+    @objc private func resign() { TCControlReset(); model.toolbarVisible = false; model.persist() }
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        !model.editing && !model.menu && !model.help && !model.cloud && !keyboardField.isFirstResponder
+    }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
+    @objc private func threeFingerTap(_ gesture: UITapGestureRecognizer) {
+        if gesture.state == .ended { model.toggleToolbar() }
+    }
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         if model.editing || model.menu || model.help || model.cloud { return true }
         let width = min(bounds.width - 16, model.visible ? 350.0 : 260.0)
-        if CGRect(x: (bounds.width - width)/2, y: BCDTouchSafeArea.uiInsets().top + 8, width: width, height: 46).contains(point) { return true }
+        if model.toolbarVisible && CGRect(x: (bounds.width - width)/2, y: BCDTouchSafeArea.uiInsets().top + 8, width: width, height: 46).contains(point) { return true }
         if model.fullScreenTrackpad { return true }
         guard model.visible else { return false }
         if model.trackpad && tcPadRect(bounds.size, BCDTouchSafeArea.uiInsets()).contains(point) { return true }
@@ -275,11 +309,32 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
                 probes[name] = view.hitTest(point, with: nil) is TCTouchpadView
             }
             let status: [String: Any] = ["full_screen": model.fullScreenTrackpad, "visible": model.visible,
-                "editing": model.editing, "menu": model.menu, "cloud": model.cloud, "trackpad_targets": probes]
+                "editing": model.editing, "menu": model.menu, "cloud": model.cloud, "trackpad_targets": probes,
+                "toolbar_visible": model.toolbarVisible,
+                "editor_grid": model.gridSnap, "editor_selected": model.selectedIDs.count,
+                "editor_items": model.items.map { ["id": $0.id.uuidString, "x": $0.x, "y": $0.y, "scale": $0.scale, "locked": $0.locked] as [String: Any] },
+                "three_finger_tap_registered": view.superview?.gestureRecognizers?.contains(where: {
+                    guard let tap = $0 as? UITapGestureRecognizer else { return false }
+                    return tap.numberOfTouchesRequired == 3 && tap.numberOfTapsRequired == 1
+                }) ?? false]
             let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
             let data = try? JSONSerialization.data(withJSONObject: status, options: [.sortedKeys])
             try? data?.write(to: URL(fileURLWithPath: home).appendingPathComponent("Documents/TCControls-route.json"), options: .atomic)
         case 31: guard TCAudioProbeStart() != 0 else { return 0 }
+        case 32: guard model.toggleToolbar() else { return 0 }
+        case 33: guard model.editing else { return 0 }; model.setGridSnap(y >= 0.5)
+        case 34:
+            let a = Int((x * 63).rounded()), b = Int((y * 63).rounded())
+            guard model.editing, a != b, model.items.indices.contains(a), model.items.indices.contains(b) else { return 0 }
+            model.selectMany([model.items[a].id, model.items[b].id])
+        case 35:
+            guard model.editing, let item = model.items.first(where: { model.selectedIDs.contains($0.id) && !$0.locked }) else { return 0 }
+            model.beginDrag(item.id)
+            model.drag(item.id, delta: CGSize(width: (x - 0.5) * 200, height: (y - 0.5) * 200), screen: view.bounds.size)
+            model.endDrag(item.id, moved: true)
+        case 36:
+            guard model.editing else { return 0 }
+            model.setGroupAverageScale(model.selectedIDs, 0.5 + 2.5 * x)
         default: return 0
         }
         return 1

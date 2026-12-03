@@ -1,5 +1,13 @@
 # Local keyboard, mouse and touchpad controls
 
+The play toolbar starts hidden. A three-finger single tap on the game reveals
+or hides it; ordinary one/two-finger input has no added recognition delay.
+Editor controls stay visible while editing. The editor's Grid switch enables
+a 20pt grid; nearby button edges/centres also snap with BCD's alignment guides.
+Marquee selection moves a group with one shared delta and resizes it while
+retaining scale ratios; locked items stay unchanged. Existing layouts are not
+repositioned when these features are enabled.
+
 Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games)
 
 Pinned upstream: `8c784fe01359ece82158567676948628f5f41099`.

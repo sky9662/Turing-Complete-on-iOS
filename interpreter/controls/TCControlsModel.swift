@@ -16,6 +16,10 @@ import Foundation
     @Published var sensitivity = 1.0
     @Published var trackpad = true
     @Published var fullScreenTrackpad = false
+    @Published var toolbarVisible = false
+    @Published var gridSnap = false
+    @Published var alignmentX: CGFloat?
+    @Published var alignmentY: CGFloat?
     @Published var layouts = BCDTouchLayouts()
     @Published var editing = false
     @Published var menu = false
@@ -40,7 +44,7 @@ import Foundation
                 items = doc.items; profiles = doc.profiles; layouts.activeID = doc.activeID
                 visible = doc.visible; opacity = doc.opacity; layoutScale = doc.layoutScale
                 sensitivity = doc.sensitivity; trackpad = doc.trackpad; baseline = items
-                fullScreenTrackpad = doc.fullScreenTrackpad ?? false
+                fullScreenTrackpad = doc.fullScreenTrackpad ?? false; gridSnap = doc.gridSnap ?? false
             } catch {
                 layouts.readOnly = true
                 self.error = "The saved controls could not be read. The original file is preserved; changes cannot be saved."
@@ -65,7 +69,7 @@ import Foundation
     var editorState: BCDTouchEditorState {
         BCDTouchEditorState(items: items, selected: selected, selectedIDs: selectedIDs, layoutScale: layoutScale,
             layouts: layouts, opacity: opacity, opacityRange: 0.15...1, playSize: layoutScale,
-            padLinks: [], changed: items != baseline)
+            padLinks: [], changed: items != baseline, gridSnap: gridSnap)
     }
     var menuState: BCDTouchMenuState {
         BCDTouchMenuState(visible: visible, layouts: layouts, opacity: opacity, opacityRange: 0.15...1, layoutScale: layoutScale)
@@ -100,24 +104,14 @@ import Foundation
     }
     func drag(_ id: UUID, delta: CGSize, screen: CGSize) {
         guard !dragOrigins.isEmpty, screen.width > 0, screen.height > 0 else { return }
-        var minX = -Double.infinity, maxX = Double.infinity
-        var minY = -Double.infinity, maxY = Double.infinity
-        for p in dragOrigins.values {
-            minX = max(minX, BCDTouchGeometry.placeRange.lowerBound - Double(p.x))
-            maxX = min(maxX, BCDTouchGeometry.placeRange.upperBound - Double(p.x))
-            minY = max(minY, BCDTouchGeometry.placeRange.lowerBound - Double(p.y))
-            maxY = min(maxY, BCDTouchGeometry.placeRange.upperBound - Double(p.y))
-        }
-        let dx = min(max(Double(delta.width / screen.width), minX), maxX)
-        let dy = min(max(Double(delta.height / screen.height), minY), maxY)
-        for i in items.indices {
-            guard let p = dragOrigins[items[i].id] else { continue }
-            items[i].x = Double(p.x) + dx
-            items[i].y = Double(p.y) + dy
-        }
+        let result = TCEditorGeometry.move(items, selected: selectedIDs, origins: dragOrigins, anchor: id,
+            delta: delta, screen: screen, layoutScale: layoutScale, grid: gridSnap ? 20 : nil)
+        if alignmentX != result.alignmentX { alignmentX = result.alignmentX }
+        if alignmentY != result.alignmentY { alignmentY = result.alignmentY }
+        if items != result.items { items = result.items }
     }
     func endDrag(_ id: UUID, moved: Bool) {
-        dragOrigins = [:]
+        dragOrigins = [:]; alignmentX = nil; alignmentY = nil
         if !moved { select(id) }
     }
     func move(_ id: UUID, x: Double, y: Double) { update(id) { if !$0.locked { $0.x = x; $0.y = y } } }
@@ -135,13 +129,8 @@ import Foundation
     func setAction(_ id: UUID, _ action: BCDTouchAction) { guard !action.isPad else { return }; update(id) { $0.action = action } }
     func setScale(_ id: UUID, _ scale: Double) { update(id) { if !$0.locked { $0.scale = BCDTouchGeometry.clampScale(scale) } } }
     func setGroupAverageScale(_ ids: Set<UUID>, _ average: Double) {
-        let chosen = items.filter { ids.contains($0.id) && !$0.locked }
-        guard !chosen.isEmpty else { return }
-        let current = chosen.map(\.scale).reduce(0, +) / Double(chosen.count)
-        guard current > 0 else { return }
-        for i in items.indices where ids.contains(items[i].id) && !items[i].locked {
-            items[i].scale = BCDTouchGeometry.clampScale(items[i].scale * average / current)
-        }
+        let updated = TCEditorGeometry.resize(items, selected: ids, average: average)
+        if items != updated { items = updated }
     }
     func setLocked(_ id: UUID, _ locked: Bool) { update(id) { $0.locked = locked } }
     func setLatch(_ id: UUID, _ on: Bool) { update(id) { $0.latch = on } }
@@ -154,6 +143,11 @@ import Foundation
     func setOpacity(_ value: Double) { opacity = min(max(value, 0.15), 1); persist() }
     func setLayoutScale(_ value: Double) { TCControlReset(); layoutScale = min(max(value, 0.5), 2); persist() }
     func setSensitivity(_ value: Double) { sensitivity = min(max(value, 0.25), 3); persist() }
+    func setGridSnap(_ value: Bool) { gridSnap = value; if !editing { persist() } }
+    @discardableResult func toggleToolbar() -> Bool {
+        guard !editing, !menu, !help, !cloud else { return false }
+        TCControlReset(); toolbarVisible.toggle(); return true
+    }
     func setTrackpad(_ value: Bool) { TCControlReset(); trackpad = value; persist() }
     func setFullScreenTrackpad(_ value: Bool) { TCControlReset(); fullScreenTrackpad = value; persist() }
     func setVisible(_ value: Bool) { TCControlReset(); visible = value; persist() }
@@ -161,7 +155,7 @@ import Foundation
     func done() {
         TCControlReset()
         if let i = profiles.firstIndex(where: { $0.id == layouts.activeID }) { profiles[i].items = items }
-        editing = false; select(nil); persist()
+        editing = false; toolbarVisible = false; select(nil); persist()
     }
     func revert() { TCControlReset(); items = baseline; select(nil); refreshLayouts() }
     func saveAsNewLayout() {
@@ -204,7 +198,7 @@ import Foundation
         guard !layouts.readOnly else { return }
         let doc = TCLayoutDocument(items: items, profiles: profiles, activeID: layouts.activeID ?? "",
             visible: visible, opacity: opacity, layoutScale: layoutScale, sensitivity: sensitivity, trackpad: trackpad,
-            fullScreenTrackpad: fullScreenTrackpad)
+            fullScreenTrackpad: fullScreenTrackpad, gridSnap: gridSnap)
         do { try TCLayoutStore.write(doc, to: url); error = nil }
         catch { self.error = "Controls could not be saved. Your previous configuration is preserved." }
     }

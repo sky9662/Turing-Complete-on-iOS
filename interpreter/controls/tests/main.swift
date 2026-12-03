@@ -74,8 +74,9 @@ var doc = TCLayoutDocument(items: [item], profiles: [.init(id: "user1", name: "C
 try TCLayoutStore.write(doc, to: url)
 let roundtrip = try TCLayoutStore.read(url)
 check(roundtrip == doc, "full layout roundtrip")
+check(roundtrip.gridSnap == nil, "old layout defaults preserve grid preference")
 check(roundtrip.fullScreenTrackpad == nil, "legacy document retains optional default")
-var fullScreenDoc = doc; fullScreenDoc.fullScreenTrackpad = true
+var fullScreenDoc = doc; fullScreenDoc.fullScreenTrackpad = true; fullScreenDoc.gridSnap = true
 let fullScreenRoundtrip = try JSONDecoder().decode(TCLayoutDocument.self, from: JSONEncoder().encode(fullScreenDoc))
 check(fullScreenRoundtrip == fullScreenDoc, "full-screen option roundtrip preserves layout")
 let original = try Data(contentsOf: url)
@@ -99,4 +100,49 @@ try corrupt.write(to: url)
 do { try TCLayoutStore.write(doc, to: url); preconditionFailure("unreadable file must not be overwritten") } catch { checks += 1 }
 let retained = try Data(contentsOf: url)
 check(retained == corrupt, "corrupt source retained")
+// The real editor geometry: shared deltas, bounds, BCD edge/centre guides,
+// optional grid, joystick membership and locked controls.
+func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.000001 }
+var editA = BCDTouchItem(id: UUID(), x: 0.2, y: 0.2, scale: 0.8, action: .keyStick(.wasd))
+var editB = BCDTouchItem(id: UUID(), x: 0.4, y: 0.4, scale: 1.2, action: .mouseLeft)
+let selectedGroup: Set<UUID> = [editA.id, editB.id]
+var origins = [editA.id: CGPoint(x: editA.x, y: editA.y), editB.id: CGPoint(x: editB.x, y: editB.y)]
+let translated = TCEditorGeometry.move([editA, editB], selected: selectedGroup, origins: origins,
+    anchor: editA.id, delta: CGSize(width: 100, height: 50), screen: CGSize(width: 1000, height: 500), layoutScale: 1)
+check(near(translated.items[0].x, 0.3) && near(translated.items[1].x, 0.5), "joystick and button move as one group")
+check(near(translated.items[0].y, 0.3) && near(translated.items[1].y, 0.5), "group relative spacing preserved")
+let edge = TCEditorGeometry.move([editA, editB], selected: selectedGroup, origins: origins,
+    anchor: editA.id, delta: CGSize(width: 900, height: 0), screen: CGSize(width: 1000, height: 1000), layoutScale: 1)
+check(near(edge.items[1].x, 0.97) && near(edge.items[1].x - edge.items[0].x, 0.2), "clamp common delta at screen edge")
+editA.x = 0; editB.x = 1
+origins = [editA.id: CGPoint(x: editA.x, y: editA.y), editB.id: CGPoint(x: editB.x, y: editB.y)]
+let spanning = TCEditorGeometry.move([editA, editB], selected: selectedGroup, origins: origins,
+    anchor: editA.id, delta: CGSize(width: 50, height: 10), screen: CGSize(width: 1000, height: 1000), layoutScale: 1)
+check(spanning.items[0].x == 0 && spanning.items[1].x == 1, "legacy full-width group preserves spacing without invalid bounds")
+editA.x = 0.213; editA.y = 0.221; editB.x = 0.413; editB.y = 0.421
+origins = [editA.id: CGPoint(x: editA.x, y: editA.y), editB.id: CGPoint(x: editB.x, y: editB.y)]
+let gridded = TCEditorGeometry.move([editA, editB], selected: selectedGroup, origins: origins,
+    anchor: editA.id, delta: CGSize(width: 31, height: 13), screen: CGSize(width: 1000, height: 1000), layoutScale: 1, grid: 20)
+check(near(gridded.items[0].x, 0.24) && near(gridded.items[0].y, 0.24), "anchor snaps to visible 20pt grid")
+check(near(gridded.items[1].x - gridded.items[0].x, 0.2) && near(gridded.items[1].y - gridded.items[0].y, 0.2), "grid keeps group spacing")
+editA.x = 0.2; editA.y = 0.2; editA.scale = 1
+var fixed = BCDTouchItem(id: UUID(), x: 0.4, y: 0.2, scale: 1, action: .key(32))
+let one: Set<UUID> = [editA.id]; let oneOrigin = [editA.id: CGPoint(x: 0.2, y: 0.2)]
+let aligned = TCEditorGeometry.move([editA, fixed], selected: one, origins: oneOrigin,
+    anchor: editA.id, delta: CGSize(width: 194, height: 0), screen: CGSize(width: 1000, height: 1000), layoutScale: 1)
+check(near(aligned.items[0].x, fixed.x) && aligned.alignmentX != nil, "nearby edges and centres snap with guide")
+fixed.y = 0.9
+let far = TCEditorGeometry.move([editA, fixed], selected: one, origins: oneOrigin,
+    anchor: editA.id, delta: CGSize(width: 194, height: 0), screen: CGSize(width: 1000, height: 1000), layoutScale: 1)
+check(near(far.items[0].x, 0.394) && far.alignmentX == nil, "distant controls do not attract drag")
+editA.scale = 0.8; editB.scale = 1.2
+var locked = fixed; locked.locked = true; locked.scale = 2
+let scaleGroup: Set<UUID> = [editA.id, editB.id, locked.id]
+let resized = TCEditorGeometry.resize([editA, editB, locked], selected: scaleGroup, average: 1.5)
+check(near(resized[0].scale, 1.2) && near(resized[1].scale, 1.8), "group size keeps original scale ratios")
+check(resized[2] == locked, "locked control cannot be resized")
+let lockedMove = TCEditorGeometry.move([locked], selected: [locked.id], origins: [locked.id: CGPoint(x: locked.x, y: locked.y)],
+    anchor: locked.id, delta: CGSize(width: 50, height: 50), screen: CGSize(width: 1000, height: 1000), layoutScale: 1)
+check(lockedMove.items == [locked], "locked controls cannot move through geometry adapter")
+check(TCEditorGeometry.resize([editA, editB], selected: selectedGroup, average: .nan) == [editA, editB], "invalid size preserves layout")
 print("Controls: \(checks) gesture, press, layout and preservation checks PASS")
