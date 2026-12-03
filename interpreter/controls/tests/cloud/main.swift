@@ -35,6 +35,11 @@ try check(TCCloudSnapshot.hash(Data("abc".utf8)) == "ba7816bf8f01cfea414140de5da
 let a = try fixture("normal")
 let before = try TCCloudStore.capture(a.game)
 try check(before.files.count == 3, "only progress snapshot")
+try check(try TCCloudStore.capture(URL(fileURLWithPath: a.game.path + "/", isDirectory: true)) == before, "directory URL spelling retains first filename character")
+let temporaryRoot = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("TCCloud-test-" + UUID().uuidString, isDirectory: true)
+try TCCloudStore.writeFiles(original, root: temporaryRoot)
+try check(try TCCloudStore.capture(temporaryRoot) == before, "real Apple system temporary-root alias")
+print("System temporary root standardized/resolved spellings differ: \(temporaryRoot.standardizedFileURL.path != temporaryRoot.resolvingSymlinksInPath().path)")
 let incoming = ["levels.txt": Data("cloud-levels".utf8), "schematics/cloud-only/circuit.data": Data("cloud-circuit".utf8)]
 try TCCloudStore.stage(incoming, expected: before, account: "1", store: a.store)
 let pendingURL = a.store.appendingPathComponent("pending.json")
@@ -80,6 +85,9 @@ let outside = root.appendingPathComponent("outside.txt"); try Data("outside".utf
 try fm.createSymbolicLink(at: e.game.appendingPathComponent("schematics/link"), withDestinationURL: root)
 rejects("linked directory") { _ = try TCCloudStore.capture(e.game) }
 try check(try Data(contentsOf: outside) == Data("outside".utf8), "outside untouched")
+let rootLink = root.appendingPathComponent("game-root-link")
+try fm.createSymbolicLink(at: rootLink, withDestinationURL: a.game)
+rejects("linked game root remains rejected") { _ = try TCCloudStore.capture(rootLink) }
 
 let f = try fixture("bad-record")
 try fm.createDirectory(at: f.store, withIntermediateDirectories: true)

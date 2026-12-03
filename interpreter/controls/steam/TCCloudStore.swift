@@ -67,7 +67,9 @@ enum TCCloudStore {
         var target = root
         let attrs = try fm.attributesOfItem(atPath: root.path)
         guard attrs[.type] as? FileAttributeType == .typeDirectory else { throw TCCloudError.invalid("The save folder is unavailable.") }
-        guard root.standardizedFileURL.path == root.resolvingSymlinksInPath().path else { throw TCCloudError.invalid("The save folder is a link.") }
+        // attributesOfItem above rejects an actual linked root. String equality
+        // between standardized/resolved URLs also rejects legitimate Apple
+        // /var versus /private/var aliases and directory URL spellings.
         for (index, part) in parts.enumerated() {
             target.appendPathComponent(part)
             if let attr = try? fm.attributesOfItem(atPath: target.path) {
@@ -81,6 +83,7 @@ enum TCCloudStore {
     }
     static func capture(_ root: URL, savesOnly: Bool = true) throws -> TCCloudSnapshot {
         _ = try checked(root, "levels.txt", allowMissing: true)
+        let baseParts = root.resolvingSymlinksInPath().pathComponents
         var files: [String: Data] = [:], total = 0, folded = Set<String>()
         guard let scan = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey], options: [], errorHandler: { _, _ in false }) else {
             throw TCCloudError.invalid("Cannot read the save folder.")
@@ -89,10 +92,14 @@ enum TCCloudStore {
         while let url = scan.nextObject() as? URL {
             visited += 1
             guard visited <= 8192 else { throw TCCloudError.invalid("The save folder has too many entries.") }
-            let path = String(url.path.dropFirst(root.path.count + 1))
-            let parts = try components(path)
             let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey])
             guard values.isSymbolicLink != true else { throw TCCloudError.invalid("A save contains a symbolic link.") }
+            let childParts = url.resolvingSymlinksInPath().pathComponents
+            guard childParts.count > baseParts.count, Array(childParts.prefix(baseParts.count)) == baseParts else {
+                throw TCCloudError.invalid("A save path is outside the fixed game folder.")
+            }
+            let path = childParts.dropFirst(baseParts.count).joined(separator: "/")
+            let parts = try components(path)
             guard folded.insert(path.precomposedStringWithCanonicalMapping.lowercased()).inserted else { throw TCCloudError.invalid("Save names collide on this device.") }
             if values.isDirectory == true { guard parts.count < 12 else { throw TCCloudError.invalid("The save folder is too deep.") }; continue }
             guard values.isRegularFile == true else { throw TCCloudError.invalid("A save is not a regular file.") }
