@@ -26,7 +26,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>133</string>
+<key>CFBundleVersion</key><string>134</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -57,3 +57,7 @@ xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5
 "$out/cloud-transport-test"
 xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "$source_dir/tests/auth/main.swift" -o "$out/steam-auth-test"
 "$out/steam-auth-test"
+
+xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined "$source_dir/tests/audio_pcm.c" -o "$out/audio-pcm-test"
+"$out/audio-pcm-test"
+python3 "$source_dir/tests/test_audio_retarget.py"

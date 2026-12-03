@@ -56,6 +56,23 @@ Revision 4 waits past nominal playback duration at 1 Hz and ordinary rates,
 records whether the source actually stopped, and runs the 1 Hz case first.
 The opt-in audio_probe action normally runs all 13 cases; y >= 0.5 instead
 selects the single fixed case round(x * 12). It accepts no audio/code input.
+
+## Low-rate PCM compatibility
+
+Build 134 adds a real PCM conversion adapter in TCEvents. A constant one-frame
+unsigned MONO8 sample at 1 Hz is expanded to 48,000 equal frames at 48 kHz,
+preserving amplitude and one-second duration. Other calls are forwarded intact
+to the system OpenAL implementation. Native error state is never replaced or
+cleared. TCI_AUDIO_COMPAT=0 opts out for a controlled comparison.
+
+The independent retarget_audio.py tool accepts an unencrypted ARM64 iOS image
+that already loads native OpenAL and TCEvents. It redirects only alBufferData's
+chained-import and undefined-symbol library ordinals to the signed TCEvents
+adapter. It changes no instruction, dependency, entitlement or security check;
+the resulting local copy needs normal signing. Synthetic fixtures exercise the
+three supported import layouts and reject unexpected metadata. No game image,
+offset or proprietary code is in the tool or tests. Device/game verification is
+separate from compilation and host PCM tests.
 Operations run synchronously on the game/UI thread so game audio calls cannot
 interleave. Run only with game audio muted. TCI-audio-probe.json records progress
 before potentially blocking native cleanup; compilation is not a device result.
