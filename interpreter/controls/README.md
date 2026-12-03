@@ -52,6 +52,10 @@ Revision 3 also covers queues that were never played, freshly generated
 buffers queued before their first fill, and one second of unsigned 8-bit
 silence represented at 1 Hz versus 48 kHz. These are diagnostic cases, not a
 change to the game's audio behavior or evidence that its audio is repaired.
+Revision 4 waits past nominal playback duration at 1 Hz and ordinary rates,
+records whether the source actually stopped, and runs the 1 Hz case first.
+The opt-in audio_probe action normally runs all 13 cases; y >= 0.5 instead
+selects the single fixed case round(x * 12). It accepts no audio/code input.
 Operations run synchronously on the game/UI thread so game audio calls cannot
 interleave. Run only with game audio muted. TCI-audio-probe.json records progress
 before potentially blocking native cleanup; compilation is not a device result.

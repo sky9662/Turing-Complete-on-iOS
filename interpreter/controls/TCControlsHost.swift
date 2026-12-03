@@ -320,7 +320,9 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
             let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
             let data = try? JSONSerialization.data(withJSONObject: status, options: [.sortedKeys])
             try? data?.write(to: URL(fileURLWithPath: home).appendingPathComponent("Documents/TCControls-route.json"), options: .atomic)
-        case 31: guard TCAudioProbeStart() != 0 else { return 0 }
+        case 31:
+            let result = y >= 0.5 ? TCAudioProbeStartCase(Int32((x * 12).rounded())) : TCAudioProbeStart()
+            guard result != 0 else { return 0 }
         case 32: guard model.toggleToolbar() else { return 0 }
         case 33: guard model.editing else { return 0 }; model.setGridSnap(y >= 0.5)
         case 34:

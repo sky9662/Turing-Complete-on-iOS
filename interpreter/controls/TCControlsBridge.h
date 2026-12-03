@@ -10,5 +10,6 @@ void TCControlText(const char *utf8);
 void TCPerformanceBegin(void);
 void TCPerformanceEnd(void);
 int TCAudioProbeStart(void);
+int TCAudioProbeStartCase(int selected);
 int TCMemoryProbeWrite(void);
 #endif
