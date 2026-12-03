@@ -329,42 +329,53 @@ struct TCCloudView: View {
     @State private var username = ""
     @State private var password = ""
     @State private var guardCode = ""
+    private var credentialFields: some View {
+        Group {
+            TextField("Steam account name", text: $username)
+                .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
+            SecureField("Password", text: $password).textContentType(.password)
+            Button("Sign in") {
+                let entered = password; password = ""; guardCode = ""
+                model.beginPassword(username: username, password: entered)
+            }.disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
+            Text("Your password is sent only to Steam and is not saved. Steam Guard is supported on this device.").font(.footnote)
+            Button("Use a QR code instead") { password = ""; model.beginQR() }
+        }
+    }
+    private var guardFields: some View {
+        Group {
+            if let prompt = model.guardPrompt {
+                if let type = prompt.codeType {
+                    Text(type == .email ? "Enter the code Steam emailed you." : "Enter the code from Steam Guard in your Steam app.")
+                    if !prompt.hint.isEmpty { Text(prompt.hint).font(.footnote) }
+                    TextField("Steam Guard code", text: $guardCode)
+                        .textContentType(.oneTimeCode).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                    Button("Submit code") { let entered = guardCode; guardCode = ""; model.submitGuardCode(entered) }
+                        .disabled(guardCode.trimmingCharacters(in: .whitespacesAndNewlines).count != 5 || model.guardSubmitting)
+                }
+                if prompt.canApprove { Text("You can also approve the sign-in in your Steam app, then return here.").font(.footnote) }
+            }
+        }
+    }
+    private var loginSection: some View {
+        Section("Steam Cloud · Turing Complete") {
+            Text(model.message)
+            if model.busy { ProgressView() }
+            if let account = model.account { Text("Signed in as \(account)") }
+            else if !model.busy { credentialFields }
+            guardFields
+            if let image = model.qrImage {
+                Image(uiImage: image).interpolation(.none).resizable().scaledToFit().frame(maxWidth: 260).padding(12).background(.white)
+                Text("Scan with the Steam mobile app and approve the sign-in.")
+                if let link = model.qrLink, link.scheme == "https", link.host == "s.team" { Link("Open in Steam", destination: link) }
+            }
+            if model.authenticating { Button("Cancel sign-in") { password = ""; guardCode = ""; model.cancelSignIn() } }
+        }
+    }
     var body: some View {
         NavigationStack {
             List {
-                Section("Steam Cloud · Turing Complete") {
-                    Text(model.message)
-                    if model.busy { ProgressView() }
-                    if let account = model.account { Text("Signed in as \(account)") }
-                    else if !model.busy {
-                        TextField("Steam account name", text: $username)
-                            .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
-                        SecureField("Password", text: $password).textContentType(.password)
-                        Button("Sign in") {
-                            let entered = password; password = ""; guardCode = ""
-                            model.beginPassword(username: username, password: entered)
-                        }.disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
-                        Text("Your password is sent only to Steam and is not saved. Steam Guard is supported on this device.").font(.footnote)
-                        Button("Use a QR code instead") { password = ""; model.beginQR() }
-                    }
-                    if let prompt = model.guardPrompt {
-                        if let type = prompt.codeType {
-                            Text(type == .email ? "Enter the code Steam emailed you." : "Enter the code from Steam Guard in your Steam app.")
-                            if !prompt.hint.isEmpty { Text(prompt.hint).font(.footnote) }
-                            TextField("Steam Guard code", text: $guardCode)
-                                .textContentType(.oneTimeCode).textInputAutocapitalization(.characters).autocorrectionDisabled()
-                            Button("Submit code") { let entered = guardCode; guardCode = ""; model.submitGuardCode(entered) }
-                                .disabled(guardCode.trimmingCharacters(in: .whitespacesAndNewlines).count != 5 || model.guardSubmitting)
-                        }
-                        if prompt.canApprove { Text("You can also approve the sign-in in your Steam app, then return here.").font(.footnote) }
-                    }
-                    if let image = model.qrImage {
-                        Image(uiImage: image).interpolation(.none).resizable().scaledToFit().frame(maxWidth: 260).padding(12).background(.white)
-                        Text("Scan with the Steam mobile app and approve the sign-in.")
-                        if let link = model.qrLink, link.scheme == "https", link.host == "s.team" { Link("Open in Steam", destination: link) }
-                    }
-                    if model.authenticating { Button("Cancel sign-in") { password = ""; guardCode = ""; model.cancelSignIn() } }
-                }
+                loginSection
                 if model.account != nil {
                     Section("Progress saves") {
                         if model.roots.count > 1 {

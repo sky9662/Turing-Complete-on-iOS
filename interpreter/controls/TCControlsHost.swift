@@ -335,6 +335,7 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
         case 36:
             guard model.editing else { return 0 }
             model.setGroupAverageScale(model.selectedIDs, 0.5 + 2.5 * x)
+        case 37: guard TCMemoryProbeWrite() != 0 else { return 0 }
         default: return 0
         }
         return 1

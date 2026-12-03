@@ -48,6 +48,10 @@ probe through the app-local audio_probe command. It uses generated zero PCM and
 its own sources/buffers in the existing current context; it never replaces or
 closes the game's context/device or overrides a game API. It records native
 error codes after stop/unqueue/refill/detach and deletes only fixture objects.
+Revision 3 also covers queues that were never played, freshly generated
+buffers queued before their first fill, and one second of unsigned 8-bit
+silence represented at 1 Hz versus 48 kHz. These are diagnostic cases, not a
+change to the game's audio behavior or evidence that its audio is repaired.
 Operations run synchronously on the game/UI thread so game audio calls cannot
 interleave. Run only with game audio muted. TCI-audio-probe.json records progress
 before potentially blocking native cleanup; compilation is not a device result.
