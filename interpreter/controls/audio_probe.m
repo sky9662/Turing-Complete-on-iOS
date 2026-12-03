@@ -9,6 +9,7 @@
 #include <string.h>
 #include <mach/mach.h>
 #include <os/proc.h>
+#include <TargetConditionals.h>
 
 typedef unsigned int ALName;
 typedef int ALInt;
@@ -73,6 +74,7 @@ static void runProbe(void) {
         test[@"single_sample_at_one_hz"] = @(mode == 7 || mode == 8);
         test[@"one_second_at_48000hz"] = @(mode == 9);
         if (mode < 5 || mode >= 7) {
+            saveProbe(report, [NSString stringWithFormat:@"mode-%d-initial-fill", mode]);
             if (mode >= 7) {
                 // Independently generated unsigned 8-bit silence. Compare a
                 // one-second, 1 Hz placeholder to the same silence at 48 kHz.
@@ -86,18 +88,23 @@ static void runProbe(void) {
             test[@"initial_fill_error"] = @(p_alGetError());
         }
         if (mode > 0) {
+            saveProbe(report, [NSString stringWithFormat:@"mode-%d-queue", mode]);
             p_alSourceQueueBuffers(source, 1, &buffer); test[@"queue_error"] = @(p_alGetError());
             // The game's first effect may reuse an initial queue that has never
             // played. Cover that separately from an already-rendering source.
             test[@"play_skipped"] = @(mode == 3 || mode == 4 || mode == 6 || mode == 8);
             if (mode < 3 || mode == 5 || mode == 7 || mode == 9) {
+                saveProbe(report, [NSString stringWithFormat:@"mode-%d-play", mode]);
                 p_alSourcePlay(source); test[@"play_error"] = @(p_alGetError()); usleep(20000);
             }
+            saveProbe(report, [NSString stringWithFormat:@"mode-%d-stop", mode]);
             p_alSourceStop(source); test[@"stop_error"] = @(p_alGetError());
             ALInt queued = -1, processed = -1;
             p_alGetSourcei(source, 0x1015, &queued); p_alGetSourcei(source, 0x1016, &processed);
             test[@"queued_before"] = @(queued); test[@"processed_before"] = @(processed);
-            ALName returned = 0; p_alSourceUnqueueBuffers(source, 1, &returned);
+            ALName returned = 0;
+            saveProbe(report, [NSString stringWithFormat:@"mode-%d-unqueue", mode]);
+            p_alSourceUnqueueBuffers(source, 1, &returned);
             test[@"unqueue_error"] = @(p_alGetError()); test[@"returned_expected_buffer"] = @(returned == buffer);
             p_alGetSourcei(source, 0x1015, &queued); test[@"queued_after"] = @(queued);
         }
@@ -135,11 +142,15 @@ int TCMemoryProbeWrite(void) {
     mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
     kern_return_t status = task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&info, &count);
     if (status != KERN_SUCCESS || count < TASK_VM_INFO_REV1_COUNT) return 0;
+    uint64_t available = 0;
+#if TARGET_OS_IPHONE
+    available = os_proc_available_memory();
+#endif
     NSDictionary *report = @{@"schema":@1, @"run_id":[NSUUID UUID].UUIDString,
         @"uptime_seconds":@(NSProcessInfo.processInfo.systemUptime),
         @"physical_footprint":@(info.phys_footprint), @"resident_bytes":@(info.resident_size),
         @"virtual_bytes":@(info.virtual_size), @"compressed_bytes":@(info.compressed),
-        @"available_to_app_advisory":@(os_proc_available_memory())};
+        @"available_query_supported":@(TARGET_OS_IPHONE), @"available_to_app_advisory":@(available)};
     NSData *data = [NSJSONSerialization dataWithJSONObject:report options:NSJSONWritingPrettyPrinted error:NULL];
     NSString *home = NSProcessInfo.processInfo.environment[@"HOME"] ?: NSHomeDirectory();
     return data && [data writeToFile:[home stringByAppendingPathComponent:@"Documents/TCI-memory.json"] options:NSDataWritingAtomic error:NULL];
