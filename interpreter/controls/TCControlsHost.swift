@@ -245,6 +245,7 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
         case 19: TCCloudModel.shared.beginQR()
         case 20: TCCloudModel.shared.cancelSignIn()
         case 21: TCCloudModel.shared.compare()
+        case 22: TCWriteCloudCaptureDiagnostic()
         default: return 0
         }
         return 1

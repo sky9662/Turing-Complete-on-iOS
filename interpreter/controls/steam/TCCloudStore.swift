@@ -146,7 +146,8 @@ enum TCCloudStore {
     // This function runs before the game's main entry point, with no network or
     // account access. A directory swap retains the entire original as a backup.
     // The marker lets a later launch recover interruption between the two moves.
-    static func applyPending(game: URL, store: URL) throws -> Bool {
+    static func applyPending(game: URL, store: URL, trace: (String) -> Void = { _ in }) throws -> Bool {
+        trace("recovery")
         let marker = store.appendingPathComponent("transaction.json")
         if fm.fileExists(atPath: marker.path) {
             let recovery = try JSONDecoder().decode(TCCloudPending.self, from: bounded(marker))
@@ -160,25 +161,33 @@ enum TCCloudStore {
         }
         let url = store.appendingPathComponent("pending.json")
         guard fm.fileExists(atPath: url.path) else { return false }
+        trace("read-pending")
         let pending = try JSONDecoder().decode(TCCloudPending.self, from: bounded(url))
         try validate(pending)
+        trace("capture-local-progress")
         let local = try capture(game)
+        trace("compare-local-progress")
         guard local.manifest == pending.expectedLocal else { throw TCCloudError.invalid("Local progress changed after the download. Both copies are preserved; compare again.") }
+        trace("capture-staged-progress")
         let downloaded = try capture(store.appendingPathComponent(pending.id))
         guard downloaded.manifest == pending.incoming else { throw TCCloudError.invalid("The staged cloud saves changed. Both copies are preserved.") }
+        trace("capture-complete-original")
         let original = try capture(game, savesOnly: false)
         var merged = original.files
         downloaded.files.forEach { merged[$0.key] = $0.value }
         let prepared = game.deletingLastPathComponent().appendingPathComponent("TCCloud-prepared-" + pending.id)
         guard !fm.fileExists(atPath: prepared.path) else { throw TCCloudError.invalid("A previous cloud copy is preserved. Compare again.") }
+        trace("prepare-merged-copy")
         try writeFiles(merged, root: prepared)
         guard try capture(prepared, savesOnly: false).files == merged, try capture(game, savesOnly: false).files == original.files else { throw TCCloudError.invalid("Save verification failed before applying cloud data.") }
         let old = store.appendingPathComponent("backup-" + pending.id)
         guard !fm.fileExists(atPath: old.path) else { throw TCCloudError.invalid("The previous backup is preserved.") }
+        trace("journal-before-swap")
         try JSONEncoder().encode(pending).write(to: marker, options: .atomic)
         try fm.moveItem(at: game, to: old)
         do { try fm.moveItem(at: prepared, to: game) }
         catch { try fm.moveItem(at: old, to: game); throw error }
+        trace("archive-committed-records")
         try fm.moveItem(at: url, to: store.appendingPathComponent("applied-" + pending.id + ".json"))
         // Keep transaction history instead of deleting it; it contains hashes,
         // never tokens. Old save data and staging data are kept locally as well.

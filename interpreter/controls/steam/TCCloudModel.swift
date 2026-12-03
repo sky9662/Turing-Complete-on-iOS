@@ -40,6 +40,14 @@ struct TCCloudRow: Identifiable {
     private var signInTask: Task<Void, Never>?
     private var audited: SteamCloudListing?
 
+    init() {
+        if account != nil { message = "Compare this iPad's progress with Steam Cloud before choosing a sync direction." }
+        let url = Self.store.appendingPathComponent("startup-status.txt")
+        if let raw = try? TCCloudStore.bounded(url), let status = String(data: raw, encoding: .utf8), raw.count <= 4096 {
+            message += "\n" + status
+        }
+    }
+
     func beginQR() {
         guard !busy else { return }
         busy = true; message = "Approve this sign-in in your Steam app."
