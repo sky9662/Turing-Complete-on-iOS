@@ -279,6 +279,7 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
             let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
             let data = try? JSONSerialization.data(withJSONObject: status, options: [.sortedKeys])
             try? data?.write(to: URL(fileURLWithPath: home).appendingPathComponent("Documents/TCControls-route.json"), options: .atomic)
+        case 31: guard TCAudioProbeStart() != 0 else { return 0 }
         default: return 0
         }
         return 1

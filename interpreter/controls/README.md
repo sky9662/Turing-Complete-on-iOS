@@ -35,6 +35,13 @@ the surface and release held inputs. Turning it off restores direct game touches
 and the existing small pad preference. The option persists; old v1 layouts default
 to off without changing their keys or positions.
 
+Development-only TCI_AUDIO_PROBE=1 enables a synthetic silent OpenAL lifecycle
+probe through the app-local audio_probe command. It uses a separate context and
+generated zero PCM, records native error codes after stop/unqueue/refill/detach,
+restores the previous context before teardown, and never replaces a game API.
+Run only with game audio muted. TCI-audio-probe.json records progress before
+potentially blocking native cleanup; compilation is not a device audio result.
+
 Layouts are independent of game saves, at Application Support/TCControls/layouts-v1.json.
 The versioned, bounded JSON store writes atomically and retains a valid previous
 configuration as .backup. An unreadable/newer file is preserved in read-only mode.

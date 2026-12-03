@@ -9,4 +9,5 @@ void TCControlReset(void);
 void TCControlText(const char *utf8);
 void TCPerformanceBegin(void);
 void TCPerformanceEnd(void);
+int TCAudioProbeStart(void);
 #endif
