@@ -7,4 +7,6 @@ void TCControlMove(double x, double y);
 void TCControlScroll(double x, double y);
 void TCControlReset(void);
 void TCControlText(const char *utf8);
+void TCPerformanceBegin(void);
+void TCPerformanceEnd(void);
 #endif

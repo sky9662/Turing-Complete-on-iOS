@@ -35,11 +35,13 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                     VStack {
                         HStack(spacing: 8) {
                             Button { model.setVisible(!model.visible) } label: { Label(model.visible ? "Hide controls" : "Controls", systemImage: "hand.draw") }
+                            Button { TCControlReset(); model.menu = false; model.cloud = true } label: { Label("Steam Cloud", systemImage: "icloud") }
                             if model.visible {
                                 Button { model.editControls() } label: { Image(systemName: "slider.horizontal.3") }.accessibilityLabel("Edit controls")
                                 Button { TCControlReset(); model.menu.toggle() } label: { Image(systemName: "gearshape") }.accessibilityLabel("Control settings")
                             }
                         }.font(BCDStyle.label(14)).foregroundStyle(BCDStyle.text).padding(10)
+                            .frame(width: min(screen.width - 16, model.visible ? 350 : 260))
                             .background(BCDStyle.surface.opacity(0.93), in: Capsule())
                         Spacer()
                     }.frame(maxWidth: .infinity).padding(.top, BCDTouchSafeArea.uiInsets().top + 8)
@@ -166,7 +168,7 @@ private final class TCTouchpadView: UIView {
     @objc private func resign() { TCControlReset(); model.persist() }
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         if model.editing || model.menu || model.help || model.cloud { return true }
-        let width = model.visible ? 290.0 : 150.0
+        let width = min(bounds.width - 16, model.visible ? 350.0 : 260.0)
         if CGRect(x: (bounds.width - width)/2, y: BCDTouchSafeArea.uiInsets().top + 8, width: width, height: 46).contains(point) { return true }
         guard model.visible else { return false }
         if model.trackpad && tcPadRect(bounds.size, BCDTouchSafeArea.uiInsets()).contains(point) { return true }
@@ -246,8 +248,34 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
         case 20: TCCloudModel.shared.cancelSignIn()
         case 21: TCCloudModel.shared.compare()
         case 22: TCWriteCloudCaptureDiagnostic()
+        case 23: TCPerformanceBegin()
+        case 24: TCPerformanceEnd()
+        case 25: TCInputMeasurement.shared.start()
         default: return 0
         }
         return 1
+    }
+}
+
+// A bounded 60 Hz movement of this app's own virtual mouse. It never creates
+// UITouch objects, presses buttons or injects system input. Used to measure the
+// exact bridge used by the trackpad without paired-USB per-command latency.
+@MainActor private final class TCInputMeasurement: NSObject {
+    static let shared = TCInputMeasurement()
+    private var link: CADisplayLink?
+    private var steps = 0
+    private var began = 0.0
+    func start() {
+        guard link == nil else { return }
+        TCControlReset();TCPerformanceBegin();steps=0;began=ProcessInfo.processInfo.systemUptime
+        let display=CADisplayLink(target:self,selector:#selector(tick));display.preferredFramesPerSecond=60
+        link=display;display.add(to:.main,forMode:.common)
+    }
+    @objc private func tick() {
+        if steps>=120 || ProcessInfo.processInfo.systemUptime-began>=3 {
+            if steps % 2 != 0 { TCControlMove(-2,0) }
+            link?.invalidate();link=nil;TCPerformanceEnd();return
+        }
+        TCControlMove(steps % 2 == 0 ? 2 : -2,0);steps+=1
     }
 }

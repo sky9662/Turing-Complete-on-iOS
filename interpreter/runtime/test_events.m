@@ -91,6 +91,13 @@ static NSMutableString *insertedText;
 @end
 
 static void check(BOOL condition) { if(!condition) abort(); }
+@interface NSOpenGLContext : NSObject
+@property NSUInteger submittedFrames;
+- (void)flushBuffer;
+@end
+@implementation NSOpenGLContext
+- (void)flushBuffer { self.submittedFrames++; }
+@end
 int main(int argc,char **argv) { @autoreleasepool {
     check(argc==2);
     NSString *directory=[NSHomeDirectory() stringByAppendingPathComponent:@"Documents"];
@@ -153,6 +160,21 @@ int main(int argc,char **argv) { @autoreleasepool {
         check(![app nextEventMatchingMask:~0ULL untilDate:nil inMode:nil dequeue:YES]);
         check([last isEqualToString:[NSString stringWithContentsOfFile:output encoding:NSUTF8StringEncoding error:NULL]]);
     }
+    void (*beginPerf)(void)=dlsym(extension,"TCPerformanceBegin");
+    void (*endPerf)(void)=dlsym(extension,"TCPerformanceEnd");
+    check(beginPerf && endPerf);
+    NSString *perfPath=[directory stringByAppendingPathComponent:@"TCI-performance.json"];
+    check(![files fileExistsAtPath:perfPath]);
+    beginPerf();NSOpenGLContext *context=[NSOpenGLContext new];
+    for(int i=0;i<4;i++)[context flushBuffer];
+    NSEvent *measured=[NSEvent new];measured.type=5;measured.timestamp=NSProcessInfo.processInfo.systemUptime;
+    [app postEvent:measured atStart:NO];
+    check([app nextEventMatchingMask:~0ULL untilDate:nil inMode:nil dequeue:YES]==measured);
+    endPerf();
+    NSDictionary *perf=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:perfPath] options:0 error:NULL];
+    check([perf[@"game_submitted_frames"] unsignedLongValue]==4 && [perf[@"flush_calls"] unsignedLongValue]==4);
+    check([perf[@"motion_events"] unsignedLongValue]==1 && context.submittedFrames==4);
+    [files removeItemAtPath:perfPath error:NULL];
     [files removeItemAtPath:input error:NULL];[files removeItemAtPath:output error:NULL];
     puts("PASS: actual event queue, pointer coordinates, down/up, invalid/replayed/oversized controls");
     return 0;
