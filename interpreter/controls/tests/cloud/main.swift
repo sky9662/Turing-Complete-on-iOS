@@ -27,6 +27,12 @@ try check(!TCCloudStore.allowed("settings.txt"), "settings excluded")
 try check(!TCCloudStore.allowed("schematics/a/local.txt"), "device editor state excluded")
 try check(TCCloudStore.localPath("%MacAppSupport%/Turing Complete/levels.txt") == "levels.txt", "Mac root")
 try check(TCCloudStore.localPath("%WinAppData%Turing Complete/schematics/a/circuit.data") == "schematics/a/circuit.data", "Windows root")
+for root in ["WinAppDataRoaming", "WinAppDataLocal"] {
+    try check(TCCloudStore.localPath("%\(root)%Turing Complete/levels.txt") == "levels.txt", "Steam Windows root without separator")
+    try check(TCCloudStore.localPath("%\(root)%/Turing Complete/schematics/a/circuit.data") == "schematics/a/circuit.data", "Steam Windows root with separator")
+    try check(TCCloudStore.localPath("%\(root)%/Turing Complete/../levels.txt") == nil, "Windows traversal rejected")
+    try check(TCCloudStore.localPath("%\(root)%/Turing Complete/settings.txt") == nil, "Windows settings excluded")
+}
 try check(TCCloudStore.localPath("%MacAppSupport%/Other Game/levels.txt") == nil, "other game rejected")
 try check(TCCloudStore.localPath("%MacAppSupport%/Turing Complete/../levels.txt") == nil, "remote traversal rejected")
 try check(TCCloudStore.localPath("%MacAppSupport%/Turing Complete/settings.txt") == nil, "remote settings excluded")

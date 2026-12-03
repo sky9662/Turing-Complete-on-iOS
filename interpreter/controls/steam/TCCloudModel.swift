@@ -133,9 +133,10 @@ struct TCCloudRow: Identifiable {
         guard !busy, account != nil else { return }
         busy = true; rows = []; message = "Comparing saves…"
         Task {
-            defer { busy = false }
+            defer { busy = false; writeTestStatus() }
             do {
                 let remote = try await listing(), local = try await stableLocal()
+                testListing = remote
                 let choices = Set(remote.files.filter { $0.persistState == 0 }.compactMap { file -> String? in
                     guard let path = TCCloudStore.localPath(file.path) else { return nil }; return String(file.path.dropLast(path.count))
                 }).sorted()
@@ -159,7 +160,7 @@ struct TCCloudRow: Identifiable {
         guard !busy, let previous = audited else { return }
         busy = true; message = "Downloading and checking Steam Cloud saves…"
         Task {
-            defer { busy = false }
+            defer { busy = false; writeTestStatus() }
             do {
                 try await current(previous)
                 let local = try await stableLocal()
@@ -181,6 +182,29 @@ struct TCCloudRow: Identifiable {
         var request = ProtobufEncoder(); request.writeUInt32(fieldNumber: 1, value: Self.appID)
         request.writeUInt64(fieldNumber: 2, value: id); request.writeUInt32(fieldNumber: 3, value: success ? 1 : 2)
         _ = try await call(.cloudCompleteAppUploadBatch, request)
+    }
+    // Development-only observation of this app's own Cloud panel. Never exports
+    // tokens, account IDs, transfer URLs or game bytes. The USB harness may pull
+    // only with a separate explicit launch opt-in; it has no upload action.
+    private var testListing: SteamCloudListing?
+    func writeTestStatus() {
+        guard ProcessInfo.processInfo.environment["TCI_LOCAL_CONTROL"] == "1" else { return }
+        let files: [[String: Any]] = (testListing?.files ?? []).map {
+            ["path": $0.path, "size": $0.size, "sha1": $0.sha.map { String(format: "%02x", $0) }.joined(), "persist_state": $0.persistState]
+        }
+        let status: [String: Any] = ["schema": 1, "signed_in": account != nil,
+            "busy": busy, "pending": pending, "message": message, "roots": roots,
+            "selected_root": selectedRoot, "cloud_files": files,
+            "different_files": rows.filter { !$0.same }.count]
+        guard let raw = try? JSONSerialization.data(withJSONObject: status, options: [.sortedKeys]), raw.count <= 8 * 1024 * 1024 else { return }
+        let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+        try? raw.write(to: URL(fileURLWithPath: home).appendingPathComponent("Documents/TCCloud-status.json"), options: .atomic)
+    }
+    func testDownload() -> Bool {
+        guard ProcessInfo.processInfo.environment["TCI_LOCAL_CONTROL"] == "1",
+              ProcessInfo.processInfo.environment["TCI_CLOUD_PULL"] == "1",
+              !busy, account != nil, audited != nil, roots.count == 1, roots[0] == selectedRoot else { return false }
+        download(); return true
     }
     func upload() {
         guard !busy, !pending, let previous = audited else { return }

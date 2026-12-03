@@ -44,6 +44,15 @@ names map only to this app's own Turing Complete save folder. Multiple cloud
 roots require a choice; unknown/empty roots are held rather than guessed.
 There is no deletion propagation or automatic background upload in this version.
 
+The Windows map accepts Valve's documented WinAppDataRoaming and WinAppDataLocal
+names, with or without the separator after the root placeholder. Legacy aliases
+remain accepted. Only the same progress-file allowlist is mapped.
+Development launches with TCI_LOCAL_CONTROL=1 can export a bounded app-local
+TCCloud-status.json (file metadata and panel state, never tokens or transfer URLs).
+The paired-USB cloud_download action additionally requires TCI_CLOUD_PULL=1 and
+one unambiguous audited root. It uses the same verified download/staging path as
+the UI. There is no USB upload or confirmation action.
+
 Uploads retain a complete local checkpoint and copies of every cloud file to be
 replaced, recheck Steam's change number/list immediately before the batch, and
 confirm the listed SHA-1 after Steam commits. This is not a cross-device lock:

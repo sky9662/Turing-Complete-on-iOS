@@ -251,6 +251,8 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
         case 23: TCPerformanceBegin()
         case 24: TCPerformanceEnd()
         case 25: TCInputMeasurement.shared.start()
+        case 26: guard TCCloudModel.shared.testDownload() else { return 0 }
+        case 27: TCCloudModel.shared.writeTestStatus()
         default: return 0
         }
         return 1
