@@ -8,6 +8,8 @@ repo="$(cd "$(dirname "$0")/../.." && pwd)"
 flags=(-std=c++17 -O2 -DNDEBUG -DVIXL_INCLUDE_TARGET_A64 -DVIXL_INCLUDE_SIMULATOR_AARCH64 -DVIXL_CODE_BUFFER_MALLOC "-I$root/src")
 xcrun --sdk macosx clang++ -std=c++17 -Wall -Wextra -Werror "$repo/interpreter/runtime/test_resource_directory.cc" -o "$out/resource-test"
 "$out/resource-test"
+xcrun --sdk macosx clang++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined "$repo/interpreter/runtime/test_data_memory.cc" -o "$out/data-memory-test"
+"$out/data-memory-test"
 xcrun clang -target aarch64-none-elf -c "$repo/interpreter/runtime/trampoline.s" -o "$out/trampoline.o"
 for sdk in macosx iphoneos; do
     if [ "$sdk" = macosx ]; then target=arm64-apple-macos14.0; else target=arm64-apple-ios17.0; fi
@@ -38,7 +40,9 @@ PLIST
     xcrun lipo "$fw/TCI" -verify_arch arm64
     xcrun nm -gUj "$fw/TCI" | grep -Fx _TCIEnter
     xcrun nm -u "$fw/TCI" > "$out/$sdk/imports.txt"
-    if grep -E 'pthread_jit_write|mprotect|mach_vm_protect' "$out/$sdk/imports.txt"; then exit 1; fi
+    # mprotect is used only by data_memory.h, which accepts NONE/READ/WRITE and
+    # owned anonymous data ranges. Its negative tests forbid EXEC and MAP_JIT.
+    if grep -E 'pthread_jit_write|mach_vm_protect' "$out/$sdk/imports.txt"; then exit 1; fi
     if [ "$sdk" = iphoneos ]; then xcrun vtool -show-build "$fw/TCI" | grep -i 'platform IOS'; fi
 done
 xcrun --sdk macosx clang -target arm64-apple-macos14.0 -fobjc-arc -framework Foundation "$repo/interpreter/runtime/test_keyboard.m" -o "$out/keyboard-test"

@@ -159,3 +159,32 @@ Sources: [VIXL 5.1.0](https://github.com/Linaro/vixl/tree/5.1.0),
 [Arm AAPCS64](https://github.com/ARM-software/abi-aa/blob/main/aapcs64/aapcs64.rst),
 [LIEF Mach-O modification](https://lief.re/doc/stable/tutorials/11_macho_modification.html),
 [Apple dlsym](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/dlsym.3.html).
+
+## Data-only virtual memory ABI
+
+The interpreter recognizes exactly Darwin `SVC #128` with X16 equal to 197
+(mmap), 74 (mprotect) or 73 (munmap), as specified in Apple's
+[system call table](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/syscalls.master).
+It calls typed POSIX APIs through `data_memory.h`; it never forwards `syscall()`.
+Anonymous private mappings require a zero address hint and offset, fd -1 and
+exact Darwin flags `MAP_PRIVATE | MAP_ANON`. File, fixed-address, executable,
+JIT and unknown requests are rejected. Protections accept only NONE/READ/WRITE.
+Protect operations must stay inside an owned reservation; unmap initially
+requires the whole reservation. Unsupported operations remain fail closed.
+The X0 result and Darwin carry/error convention are returned to the guest.
+
+Large PROT_NONE reservations consume address space separately from accessible
+pages. Limits are 16 GiB per reservation, 32 GiB reserved total, 16 reservations
+and 256 MiB of accessible data ranges in total. Overlapping permission changes
+use union accounting. These limits do not change the existing code-arena
+128-MiB/256-MiB limits or the instruction budget. The framework now imports
+mmap/mprotect/munmap solely for this non-executable data path. No JIT permission,
+entitlement or executable allocation is added. VIXL remains a trusted-code
+interpreter, not a memory sandbox.
+
+Independent tests exercise real zeroed bytes, permission changes, overlaps,
+ownership, errors, limits, an untouched 8-GiB reservation, and the interpreter's
+actual result/carry/NZV behavior. Unknown SVCs, executable permissions and code
+arena protection remain negative tests. The full native ARM64 build is required
+for this core change. Host tests and compilation do not establish device or
+game compatibility; those require a separate local-device regression.

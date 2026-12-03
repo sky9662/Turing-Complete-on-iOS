@@ -149,6 +149,32 @@ int main() {
         check(TCIEnter(&clock_frame,TCIInvoke,0)!=0,"non-call clock transfer accepted");
         check(release(clock_code,sizeof(clock_words)),"clock fixture free");
         std::puts("PASS: realtime clock nanoseconds match native interval; interior entry and non-BLR rejected");
+        // Independent A64: MOV x0,x7; SVC #128; RET. No game instruction input.
+        const uint32_t memory_words[]={0xaa0703e0u,0xd4001001u,0xd65f03c0u};
+        const auto memory_code=allocate(sizeof(memory_words));
+        std::memcpy(reinterpret_cast<void *>(memory_code),memory_words,sizeof(memory_words));
+        check(transition(memory_code,sizeof(memory_words),true),"memory fixture seal");
+        auto memory_call=[&](uint64_t number,uint64_t address,uint64_t size,uint64_t prot,uint64_t flags=0,uint64_t fd=0) {
+            TCIFrame f{};f.x[0]=memory_code;f.x[7]=address;f.x[1]=size;f.x[2]=prot;f.x[3]=flags;f.x[4]=fd;f.x[16]=number;
+            f.nzcv=0x90000000;
+            check(TCIEnter(&f,TCIInvoke,0)==0,"memory syscall fixture rejected");
+            check((f.nzcv & ~UINT64_C(0x20000000))==0x90000000,"syscall changed N/Z/V flags");return f;
+        };
+        const auto page=static_cast<uint64_t>(sysconf(_SC_PAGESIZE));
+        auto mf=memory_call(197,0,page,0,0x1002,UINT64_MAX);
+        check(!(mf.nzcv&0x20000000) && mf.x[0]%page==0,"guest mmap result/carry");
+        const auto data_base=mf.x[0];
+        mf=memory_call(74,data_base,page,3);check(!mf.x[0] && !(mf.nzcv&0x20000000),"guest RW transition");
+        auto *data=reinterpret_cast<uint64_t *>(data_base);check(data[0]==0,"guest map not zeroed");data[0]=UINT64_C(0x123456789abcdef0);
+        mf=memory_call(74,data_base,page,1);check(!mf.x[0] && data[0]==UINT64_C(0x123456789abcdef0),"guest read/data preservation");
+        mf=memory_call(74,data_base,page,7);check(mf.x[0]==13 && (mf.nzcv&0x20000000),"guest executable request errno/carry");
+        mf=memory_call(74,memory_code,page,3);check(mf.x[0]!=0 && (mf.nzcv&0x20000000),"guest code mapping protection allowed");
+        mf=memory_call(73,data_base,page,0);check(!mf.x[0] && !(mf.nzcv&0x20000000),"guest munmap");
+        mf=memory_call(73,data_base,page,0);check(mf.x[0]==14 && (mf.nzcv&0x20000000),"guest stale range accepted");
+        TCIFrame unknown{};unknown.x[0]=memory_code;unknown.x[16]=42;
+        check(TCIEnter(&unknown,TCIInvoke,0)!=0,"arbitrary SVC accepted");
+        check(release(memory_code,sizeof(memory_words)),"memory fixture code free");
+        std::puts("PASS: interpreted Darwin data-memory results, error carry/NZV, real contents, permissions and unknown SVC rejection");
         const auto p = allocate(64, TCIPersistent, 1);
         check(allocate(64, TCIPersistent, 1) == p, "persistent identity changed");
         check(allocate(64, TCIPersistent, 2) != p && !release(p, 64), "persistent owner/lifetime");

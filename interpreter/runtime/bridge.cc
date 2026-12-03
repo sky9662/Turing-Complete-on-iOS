@@ -1,4 +1,5 @@
 #include "bridge.h"
+#include "data_memory.h"
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -36,6 +37,7 @@ std::mutex registry_mutex;
 std::unordered_map<uintptr_t, Region> regions;
 std::unordered_map<uint64_t, uintptr_t> persistent;
 uint64_t total = 0;
+tci::DataMemory data_memory;
 
 void log(const char *message, uint64_t amount = 0) {
 #ifndef TCI_TEST
@@ -229,6 +231,20 @@ void invoke(TCIFrame &frame) {
         }
         uint32_t word;
         std::memcpy(&word, reinterpret_cast<const void *>(pc), sizeof(word));
+        if (word == 0xd4001001u && tci::DataMemory::recognized(sim->ReadXRegister(16))) {
+            uint64_t arguments[6];
+            for (unsigned r = 0; r < 6; ++r) arguments[r] = sim->ReadXRegister(r);
+            const auto number = static_cast<uint64_t>(sim->ReadXRegister(16));
+            const auto result = data_memory.call(number, arguments);
+            sim->WriteXRegister(0, result.value);
+            const uint32_t carry = UINT32_C(1) << 29;
+            sim->ReadNzcv().SetRawValue((sim->ReadNzcv().GetRawValue() & ~carry) | (result.error ? carry : 0));
+            sim->WritePc(reinterpret_cast<const Instruction *>(pc + 4));
+            log(result.error ? "data_memory_errno" : "data_memory_success", result.error ? result.value : number);
+            if (number == 197 && !result.error) log("data_reserved_bytes", data_memory.reserved_bytes());
+            if (number == 74 && !result.error) log("data_accessible_bytes", data_memory.accessible_bytes());
+            continue;
+        }
         // Prevent simulator pseudo-host calls and privileged/system operations.
         // NOP is permitted; other system instructions require explicit review.
         if ((word & 0xff000000u) == 0xd4000000u ||
