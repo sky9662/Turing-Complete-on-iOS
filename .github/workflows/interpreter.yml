@@ -42,6 +42,8 @@ jobs:
           "$RUNNER_TEMP/controls-input-test"
           c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined interpreter/runtime/test_data_memory.cc -o "$RUNNER_TEMP/data-memory-test"
           "$RUNNER_TEMP/data-memory-test"
+          c++ -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined interpreter/runtime/test_sparse_memory.cc -o "$RUNNER_TEMP/sparse-memory-test"
+          "$RUNNER_TEMP/sparse-memory-test"
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g interpreter/arm64_subset.c interpreter/test.c -o "$RUNNER_TEMP/interpreter-test"
           "$RUNNER_TEMP/interpreter-test"
   vixl-reference:

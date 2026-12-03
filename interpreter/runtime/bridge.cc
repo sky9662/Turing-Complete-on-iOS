@@ -1,5 +1,9 @@
 #include "bridge.h"
+#if defined(TCI_SPARSE_DATA_MEMORY)
+#include "sparse_data_memory.h"
+#else
 #include "data_memory.h"
+#endif
 #include <cstdlib>
 #include <cstdio>
 #include <cstring>
@@ -184,6 +188,15 @@ void invoke(TCIFrame &frame) {
     auto decoder = std::make_unique<Decoder>();
     OpcodeGuard opcode_guard;
     auto sim = std::make_unique<CheckedSimulator>(decoder.get(), SimStack(64 * 1024).Allocate());
+#if defined(TCI_SPARSE_DATA_MEMORY)
+    struct DataAccessScope {
+        Memory::ExternalDataHook previous;
+        ~DataAccessScope() { Memory::SetExternalDataHook(previous); }
+    } data_access_scope{Memory::SetExternalDataHook({
+        [](void *context,uint64_t address,void *value,size_t size,unsigned mode) {
+            return static_cast<tci::DataMemory *>(context)->access(address,value,size,mode);
+        }, &data_memory})};
+#endif
     decoder->PrependVisitor(&opcode_guard);
     const auto stack = sim->ReadXRegister(31, Reg31IsStackPointer);
     for (unsigned reg = 0; reg < 30; ++reg) sim->WriteXRegister(reg, frame.x[reg]);
@@ -248,6 +261,9 @@ void invoke(TCIFrame &frame) {
             }
             if (number == 197 && !result.error) log("data_reserved_bytes", data_memory.reserved_bytes());
             if (number == 74 && !result.error) log("data_accessible_bytes", data_memory.accessible_bytes());
+#if defined(TCI_SPARSE_DATA_MEMORY)
+            if (number == 74 && !result.error) log("data_backed_bytes", data_memory.backed_bytes());
+#endif
             continue;
         }
         // Prevent simulator pseudo-host calls and privileged/system operations.

@@ -165,12 +165,36 @@ int main() {
         check(!(mf.nzcv&0x20000000) && mf.x[0]%page==0,"guest mmap result/carry");
         const auto data_base=mf.x[0];
         mf=memory_call(74,data_base,page,3);check(!mf.x[0] && !(mf.nzcv&0x20000000),"guest RW transition");
-        auto *data=reinterpret_cast<uint64_t *>(data_base);check(data[0]==0,"guest map not zeroed");data[0]=UINT64_C(0x123456789abcdef0);
-        mf=memory_call(74,data_base,page,1);check(!mf.x[0] && data[0]==UINT64_C(0x123456789abcdef0),"guest read/data preservation");
+        // Independent STR X2,[X1]; LDR X0,[X1]; RET, plus a read-only entry.
+        // Access through the actual simulator works for native and logical data.
+        const uint32_t data_words[]={0xf9000022u,0xf9400020u,0xd65f03c0u};
+        const auto data_code=allocate(sizeof(data_words));
+        std::memcpy(reinterpret_cast<void *>(data_code),data_words,sizeof(data_words));
+        check(transition(data_code,sizeof(data_words),true),"data access fixture seal");
+        auto access_data=[&](bool write,uint64_t value) {
+            TCIFrame f{};f.x[0]=data_code+(write?0:4);f.x[1]=data_base;f.x[2]=value;
+            check(TCIEnter(&f,TCIInvoke,0)==0,"simulated data access rejected");return f.x[0];
+        };
+        check(access_data(false,0)==0,"guest map not zeroed");
+        check(access_data(true,UINT64_C(0x123456789abcdef0))==UINT64_C(0x123456789abcdef0),"guest store/load");
+        mf=memory_call(74,data_base,page,1);check(!mf.x[0] && access_data(false,0)==UINT64_C(0x123456789abcdef0),"guest read/data preservation");
+#if defined(TCI_SPARSE_DATA_MEMORY)
+        TCIFrame forbidden{};forbidden.x[0]=data_code;forbidden.x[1]=data_base;forbidden.x[2]=0;
+        check(TCIEnter(&forbidden,TCIInvoke,0)!=0,"sparse write to read-only page accepted");
+        check(access_data(false,0)==UINT64_C(0x123456789abcdef0),"sparse denied write changed data");
+#endif
         mf=memory_call(74,data_base,page,7);check(mf.x[0]==13 && (mf.nzcv&0x20000000),"guest executable request errno/carry");
         mf=memory_call(74,memory_code,page,3);check(mf.x[0]!=0 && (mf.nzcv&0x20000000),"guest code mapping protection allowed");
         mf=memory_call(73,data_base,page,0);check(!mf.x[0] && !(mf.nzcv&0x20000000),"guest munmap");
         mf=memory_call(73,data_base,page,0);check(mf.x[0]==14 && (mf.nzcv&0x20000000),"guest stale range accepted");
+#if defined(TCI_SPARSE_DATA_MEMORY)
+        TCIFrame stale{};stale.x[0]=data_code+4;stale.x[1]=data_base;
+        check(TCIEnter(&stale,TCIInvoke,0)!=0,"sparse stale read accepted");
+        uint64_t native_value=0;
+        TCIFrame native{};native.x[0]=data_code;native.x[1]=reinterpret_cast<uintptr_t>(&native_value);native.x[2]=23;
+        check(TCIEnter(&native,TCIInvoke,0)==0 && native_value==23 && native.x[0]==23,"native memory fallback after sparse fault failed");
+#endif
+        check(release(data_code,sizeof(data_words)),"data access fixture code free");
         TCIFrame unknown{};unknown.x[0]=memory_code;unknown.x[16]=42;
         check(TCIEnter(&unknown,TCIInvoke,0)!=0,"arbitrary SVC accepted");
         check(release(memory_code,sizeof(memory_words)),"memory fixture code free");

@@ -160,37 +160,49 @@ Sources: [VIXL 5.1.0](https://github.com/Linaro/vixl/tree/5.1.0),
 [LIEF Mach-O modification](https://lief.re/doc/stable/tutorials/11_macho_modification.html),
 [Apple dlsym](https://developer.apple.com/library/archive/documentation/System/Conceptual/ManPages_iPhoneOS/man3/dlsym.3.html).
 
-## Data-only virtual memory ABI
+## Sparse guest data memory
 
-The interpreter recognizes exactly Darwin `SVC #128` with X16 equal to 197
-(mmap), 74 (mprotect) or 73 (munmap), as specified in Apple's
-[system call table](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/syscalls.master).
-It calls typed POSIX APIs through `data_memory.h`; it never forwards `syscall()`.
-Anonymous private mappings require a zero address hint and offset, fd -1 and
-exact Darwin flags `MAP_PRIVATE | MAP_ANON`. File, fixed-address, executable,
-JIT and unknown requests are rejected. Protections accept only NONE/READ/WRITE.
-Protect operations must stay inside an owned reservation; unmap initially
-requires the whole reservation. Unsupported operations remain fail closed.
-The X0 result and Darwin carry/error convention are returned to the guest.
+The default runtime uses `TCI_SPARSE_DATA_MEMORY`. It recognizes exactly Darwin
+`SVC #128` with X16 equal to 197 (mmap), 74 (mprotect) or 73 (munmap), from
+[Apple's call table](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/syscalls.master).
+It implements an owned logical address space instead of asking the device to
+reserve each large region as native virtual memory. Only pages made accessible
+receive zeroed heap backing. Guest addresses are not native pointers and must
+be used through the interpreter; native game-interface compatibility requires
+separate local-device verification.
 
-Large PROT_NONE reservations consume address space separately from accessible
-pages. Independent simulations can retain several sparse reservations at once.
-Limits are 16 GiB per reservation, 256 GiB reserved total, 16 reservations
-and 256 MiB of accessible data ranges in total. Overlapping permission changes
-use union accounting. These limits do not change the existing code-arena
-128-MiB/256-MiB limits or the instruction budget. The framework now imports
-mmap/mprotect/munmap solely for this non-executable data path. No JIT permission,
-entitlement or executable allocation is added. VIXL remains a trusted-code
-interpreter, not a memory sandbox.
+Anonymous private reservations require zero address hint/offset, fd -1 and
+exact Darwin `MAP_PRIVATE | MAP_ANON` flags. Protect accepts only NONE/READ/WRITE
+inside an owned region; unmap initially requires the entire reservation.
+Executable, JIT, fixed-address, file and unknown requests remain rejected.
+X0 and the Darwin carry/error convention are preserved. Logical reservations
+are bounded at 16 GiB each, 16 regions and 256 GiB total. Accessible and retained
+backing data are each capped at 256 MiB; NONE preserves old bytes but retains
+its backing charge until unmap. Code-arena limits (128/256 MiB), native stack
+checks and the instruction budget are unchanged. This remains trusted-code
+interpretation, not a general memory sandbox.
 
-Independent tests exercise real zeroed bytes, permission changes, overlaps,
-ownership, errors, limits, an untouched 8-GiB reservation, and the interpreter's
-actual result/carry/NZV behavior. Unknown SVCs, executable permissions and code
-arena protection remain negative tests. The full native ARM64 build is required
-for this core change. Host tests and compilation do not establish device or
-game compatibility; those require a separate local-device regression.
+`patch_vixl_memory.py` verifies exact normalized SHA-256 hashes for the two
+Ubuntu 5.1.0-3 source files before adding an optional thread-local data hook.
+The original upstream license is retained. Default/no-hook native access is
+unchanged. The bridge scopes the hook to one invocation and restores it during
+normal return, rejection and thread-exit unwinding. Logical reads/writes check
+all pages before copying, including cross-page values; inaccessible or stale
+logical addresses are rejected. Fault-tolerant read probes use the same page
+permissions. Ordinary native buffers retain VIXL's existing path and stack
+checks. No guest data is passed to a native mmap/protect syscall, and no new
+executable mapping, JIT permission or entitlement is introduced.
 
-Concurrent-reservation tests keep six independent 8-GiB regions, touch only six
-pages, verify distinct data and clean up every region. Accessible-page and
-reservation-count caps remain enforced. Failure journals distinguish the
-runtime reservation/access limits from actual native mmap/protect/unmap errors.
+Independent tests cover six large logical regions backed by six distinct pages,
+distant and cross-page access, read-only/NONE changes, atomic faults, stale
+pointers, caps and complete cleanup. They also reserve 256 GiB logically with
+zero data backing. Actual VIXL tests verify hook reads/writes/probes, native
+fallback, nested context restoration and thread isolation. The bridge tests
+execute independently authored A64 load/store and syscall fixtures, including
+faults and unchanged native ABI/oracles. The full native ARM64 build is required.
+These tests do not establish compatibility with any commercial game.
+
+`data_memory.h` retains the earlier native POSIX backend for host comparison
+fixtures. It is not selected for the default framework. Its native permission
+operations never accept executable flags; the sparse framework's import audit
+also rejects mprotect, Mach protection and JIT-write APIs.
