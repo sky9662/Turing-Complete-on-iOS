@@ -133,7 +133,7 @@ struct TCCloudRow: Identifiable {
                 }).sorted()
                 roots = choices
                 if choices.count == 1 { selectedRoot = choices[0] }
-                guard choices.contains(selectedRoot) else { audited = nil; message = choices.isEmpty ? "No supported cloud save folder was found. First sync this game with Steam on your computer; no save names will be guessed." : "This game has cloud saves for several platforms. Choose one folder and compare again."; return }
+                guard choices.contains(selectedRoot) else { audited = nil; message = choices.isEmpty ? "No supported cloud save folder was found. First sync this game with Steam on your computer; no save names will be guessed." : "This game has cloud saves for several platforms. Choose one folder and compare again."; await session.disconnectGracefully(); return }
                 rows = try mapped(remote, local, root: selectedRoot); audited = remote
                 let different = rows.filter { !$0.same }.count
                 message = different == 0 ? "The selected progress files match Steam Cloud." : "\(different) files differ. Choose which copy to use. Both sides are backed up before replacement."

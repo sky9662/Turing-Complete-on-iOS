@@ -76,9 +76,12 @@ struct SteamCloudListing: Equatable, Sendable {
             default: try decoder.skip(wireType: tag.wireType)
             }
         }
-        listing.files = raw.map { entry in
+        listing.files = try raw.map { entry in
             var file = entry.file
-            if let index = entry.prefixIndex, prefixes.indices.contains(index) { file.prefix = prefixes[index] }
+            if let index = entry.prefixIndex {
+                guard prefixes.indices.contains(index) else { throw SteamFileError.invalid("Steam returned an invalid cloud folder index.") }
+                file.prefix = prefixes[index]
+            }
             return file
         }
         return listing

@@ -624,6 +624,18 @@ class SteamSession {
         try await connection.send(data)
     }
 
+    /// Send a message without waiting for response (including heartbeats).
+    func sendMessage(eMsg: EMsg, body: Data) async throws {
+        let data = SteamMessageCodec.encodeClientMessage(eMsg: eMsg, body: body,
+            steamID: steamID, sessionID: sessionID)
+        try await connection.send(data)
+    }
+
+    /// Register a handler for a specific message type.
+    func registerHandler(for eMsg: EMsg, handler: @escaping (SteamMessageCodec.IncomingMessage) -> Void) {
+        messageHandlers[eMsg.rawValue] = handler
+    }
+
     // MARK: - Message Handling
 
     private func handleMessage(_ data: Data) {

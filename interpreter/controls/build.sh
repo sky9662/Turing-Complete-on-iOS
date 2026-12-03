@@ -38,3 +38,11 @@ xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror "$source_dir/tests/input
 "$out/input-state-test"
 xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/steam/TCCloudStore.swift" "$source_dir/tests/cloud/main.swift" -o "$out/cloud-store-test"
 "$out/cloud-store-test" "$out/cloud-test-data"
+# Compile the real CM/auth/Cloud transport on the host too, with offline wire
+# fixtures. No Keychain item, Steam account or live network request is used.
+steam_host=()
+for file in "$source_dir"/steam/*.swift; do
+    case "$(basename "$file")" in TCCloudModel.swift|SteamQRAuth.swift) ;; *) steam_host+=("$file");; esac
+done
+xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "$source_dir/tests/cloud_transport/main.swift" -o "$out/cloud-transport-test"
+"$out/cloud-transport-test"
