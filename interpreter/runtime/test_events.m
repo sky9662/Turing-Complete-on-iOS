@@ -93,10 +93,11 @@ static NSMutableString *insertedText;
 static void check(BOOL condition) { if(!condition) abort(); }
 @interface NSOpenGLContext : NSObject
 @property NSUInteger submittedFrames;
+@property BOOL reenterOnce;
 - (void)flushBuffer;
 @end
 @implementation NSOpenGLContext
-- (void)flushBuffer { self.submittedFrames++; }
+- (void)flushBuffer { self.submittedFrames++;if(self.reenterOnce){self.reenterOnce=NO;[self flushBuffer];} }
 @end
 int main(int argc,char **argv) { @autoreleasepool {
     check(argc==2);
@@ -174,6 +175,9 @@ int main(int argc,char **argv) { @autoreleasepool {
     NSDictionary *perf=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:perfPath] options:0 error:NULL];
     check([perf[@"game_submitted_frames"] unsignedLongValue]==4 && [perf[@"flush_calls"] unsignedLongValue]==4);
     check([perf[@"motion_events"] unsignedLongValue]==1 && context.submittedFrames==4);
+    beginPerf();context.reenterOnce=YES;[context flushBuffer];endPerf();
+    perf=[NSJSONSerialization JSONObjectWithData:[NSData dataWithContentsOfFile:perfPath] options:0 error:NULL];
+    check(context.submittedFrames==6 && [perf[@"game_submitted_frames"] unsignedLongValue]==2);
     [files removeItemAtPath:perfPath error:NULL];
     [files removeItemAtPath:input error:NULL];[files removeItemAtPath:output error:NULL];
     puts("PASS: actual event queue, pointer coordinates, down/up, invalid/replayed/oversized controls");
