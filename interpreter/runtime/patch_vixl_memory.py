@@ -7,9 +7,9 @@ import argparse,hashlib,json,pathlib
 def patch(root):
     header=root/'src/aarch64/simulator-aarch64.h'
     source=root/'src/aarch64/simulator-aarch64.cc'
-    originals={p:p.read_text() for p in [header,source]}
+    originals={p:p.read_text(encoding='utf-8') for p in [header,source]}
     if 'SetExternalDataHook' in originals[header]:raise ValueError('Source already patched')
-    expected={header:'4867be931376446ec664ccb5518b5fe09dfb0712ce8d945d8f87419114b3e371',source:'66258134d9575558a96914e8ca95f2736da7ea0b18f26caeefc946f4a2b6d76a'}
+    expected={header:'4867be931376446ec664ccb5518b5fe09dfb0712ce8d945d8f87419114b3e371',source:'6db912c05ac327751c9e14bc2203df02987089e886176071d1ef44e503714bfc'}
     for path,text in originals.items():
         if hashlib.sha256(text.encode()).hexdigest()!=expected[path]:raise ValueError('Unexpected pinned VIXL source hash')
     def replace(s,old,new):
@@ -51,7 +51,8 @@ def patch(root):
   int external = memory_.ExternalDataAccess(memory_.AddressUntag(address),
                                              nullptr, size, 2);
   if (external != 0) return external > 0;''')
-    header.write_text(h);source.write_text(c)
+    for path,text in [(header,h),(source,c)]:
+        with path.open('w',encoding='utf-8',newline='\n') as file:file.write(text)
     return {str(p.relative_to(root)):{'before':hashlib.sha256(originals[p].encode()).hexdigest(),'after':hashlib.sha256(p.read_bytes()).hexdigest()} for p in [header,source]}
 if __name__=='__main__':
     p=argparse.ArgumentParser();p.add_argument('root',type=pathlib.Path);a=p.parse_args();print(json.dumps(patch(a.root),indent=2))
