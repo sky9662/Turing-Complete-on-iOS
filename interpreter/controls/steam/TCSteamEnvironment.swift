@@ -9,7 +9,16 @@ enum SteamLog {
     static func trace(_ text: @autoclosure () -> String) {}
     static func event(_ text: @autoclosure () -> String) {}
 }
-enum SteamDevice { static let name = "Turing Complete iPad Cloud" }
+enum SteamDevice {
+    static let name = "Turing Complete iPad Cloud"
+    // Valve's EOSType (SteamKit's generated SteamLanguage.cs): report iOS,
+    // without inheriting the upstream macOS client identity on an iPad.
+    #if canImport(UIKit)
+    static let osType: Int32 = -600 // IOSUnknown (covers newer iPadOS releases)
+    #else
+    static let osType: Int32 = -102 // native macOS host test/transport
+    #endif
+}
 enum SteamSignIn {
     static func credentialsForDock() -> (accountName: String, refreshToken: String)? {
         guard let tokens = TCSteamTokens.load() else { return nil }
@@ -35,6 +44,7 @@ struct TCSteamTokens: Codable {
     func save() throws {
         guard !account.isEmpty, !refresh.isEmpty else { throw TCCloudError.invalid("Steam did not return a usable sign-in.") }
         let raw = try JSONEncoder().encode(self)
+        guard raw.count <= 64 * 1024 else { throw TCCloudError.invalid("Steam returned an oversized sign-in record.") }
         let status = SecItemUpdate(Self.query as CFDictionary, [kSecValueData as String: raw] as CFDictionary)
         if status == errSecSuccess { return }
         guard status == errSecItemNotFound else { throw TCCloudError.invalid("The sign-in could not be saved in this app's Keychain.") }

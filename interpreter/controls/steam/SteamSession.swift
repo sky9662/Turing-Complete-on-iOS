@@ -263,7 +263,7 @@ class SteamSession {
         logon.accountName = accountName
         logon.accessToken = accessToken
         logon.machineName = SteamDevice.name
-        logon.clientOSType = -102  // macOS
+        logon.clientOSType = SteamDevice.osType
         logon.lanAddress = false   // the Wi-Fi address as the private one, only with the local network transfer on
 
         let logonData = SteamMessageCodec.encodeClientMessage(

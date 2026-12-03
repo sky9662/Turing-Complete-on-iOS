@@ -62,7 +62,8 @@ class SteamQRAuth {
 
         clientID = response.clientID
         requestIDData = response.requestID
-        pollInterval = Double(response.interval > 0 ? response.interval : 5.0)
+        let interval = Double(response.interval)
+        pollInterval = interval.isFinite ? min(max(interval, 1), 30) : 5
 
         let qrImage = generateQRCode(from: response.challengeURL)
         authState = .showingQR(image: qrImage, url: response.challengeURL)

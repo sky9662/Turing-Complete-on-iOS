@@ -139,7 +139,9 @@ enum TCCloudStore {
         let verified = try capture(folder)
         guard verified.files == incoming else { throw TCCloudError.invalid("Staged saves failed verification.") }
         let pending = TCCloudPending(account: account, id: id, expectedLocal: expected.manifest, incoming: verified.manifest)
-        try JSONEncoder().encode(pending).write(to: store.appendingPathComponent("pending.json"), options: .atomic)
+        let record = try JSONEncoder().encode(pending)
+        guard record.count <= 1024 * 1024 else { throw TCCloudError.invalid("The pending manifest exceeds the startup size limit.") }
+        try record.write(to: store.appendingPathComponent("pending.json"), options: .atomic)
     }
     // This function runs before the game's main entry point, with no network or
     // account access. A directory swap retains the entire original as a backup.

@@ -29,7 +29,8 @@ GPL-3.0-or-later terms and Converter Exception remain applicable to those parts.
 Independently authored TCCloud* integration/file-policy code is GPL-3.0-only.
 
 Modifications dated 2026-12-03 remove LAN relay and discovery from the session,
-disable transport logging, use a fixed friendly device label and zero private
+disable transport logging, report iOS (EOSType.IOSUnknown = -600, as defined in
+SteamRE/SteamKit's generated SteamLanguage.cs), use a fixed friendly device label and zero private
 LAN address, and provide an independent Keychain service in this app's default
 access group. Tokens never enter the layout file, Documents test protocol,
 stdout, public source or corresponding-source archive. Transfer URLs must use
