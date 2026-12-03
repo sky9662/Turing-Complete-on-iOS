@@ -15,12 +15,17 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
         GeometryReader { geometry in
             let screen = geometry.size
             ZStack(alignment: .topLeading) {
+                if model.fullScreenTrackpad && !model.editing && !model.menu && !model.help && !model.cloud {
+                    // Below virtual keys and the toolbar, which keep their hit targets.
+                    TCTouchpadSurface(sensitivity: model.sensitivity)
+                        .frame(width: screen.width, height: screen.height)
+                }
                 if (model.visible || model.editing) && !model.menu && !model.help {
                     BCDTouchLayer(items: model.items, screen: screen, layoutScale: model.layoutScale,
                         opacity: model.editing ? 1 : model.opacity, editing: model.editing,
                         selected: model.selected, selectedIDs: model.selectedIDs, input: model, arranging: model)
                 }
-                if model.visible && model.trackpad && !model.editing {
+                if model.visible && model.trackpad && !model.fullScreenTrackpad && !model.editing {
                     let pad = tcPadRect(screen, BCDTouchSafeArea.uiInsets())
                     ZStack {
                         RoundedRectangle(cornerRadius: 16).fill(BCDStyle.ground.opacity(model.opacity * 0.8))
@@ -52,7 +57,10 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack { Text("Touch controls").font(BCDStyle.heading()); Spacer(); Button("Done") { model.menu = false } }
                             BCDTouchMenuSection(state: model.menuState, actions: model, opened: {})
-                            Toggle("Trackpad", isOn: Binding(get: { model.trackpad }, set: { model.setTrackpad($0) }))
+                            Toggle("Small trackpad", isOn: Binding(get: { model.trackpad }, set: { model.setTrackpad($0) })).disabled(model.fullScreenTrackpad)
+                            Toggle("Full-screen trackpad", isOn: Binding(get: { model.fullScreenTrackpad }, set: { model.setFullScreenTrackpad($0) }))
+                            Text("Full-screen trackpad: swipe anywhere in the game area to move the cursor relatively. Virtual keys and menus stay available. Turn it off to restore direct touch and the small trackpad.")
+                                .font(BCDStyle.body(13)).foregroundStyle(BCDStyle.textSoft)
                             BCDTouchSliderRow(title: "Pointer speed", value: model.sensitivity, range: 0.25...3,
                                 text: String(format: "%.2f×", model.sensitivity), set: model.setSensitivity)
                             Text("One finger: move · tap: left click\nTwo fingers: scroll · tap: right click\nHold, then move: drag\nYou can also hold a mouse button while moving on the trackpad.")
@@ -140,8 +148,8 @@ private final class TCTouchpadView: UIView {
     @objc func cancel() { generation += 1; fingers.removeAll(); logic.cancel() }
 }
 
-// Only visible controls intercept touches. All other areas go straight to the
-// original game view; SwiftUI's full-screen transparent background never eats them.
+// Direct mode passes uncovered regions to the game. Full-screen relative mode
+// instead routes them to the trackpad beneath the visible controls and toolbar.
 @MainActor final class TCControlsContainer: UIView, UITextFieldDelegate {
     let model = TCControlsModel()
     private var host: UIHostingController<TCControlsRoot>!
@@ -170,6 +178,7 @@ private final class TCTouchpadView: UIView {
         if model.editing || model.menu || model.help || model.cloud { return true }
         let width = min(bounds.width - 16, model.visible ? 350.0 : 260.0)
         if CGRect(x: (bounds.width - width)/2, y: BCDTouchSafeArea.uiInsets().top + 8, width: width, height: 46).contains(point) { return true }
+        if model.fullScreenTrackpad { return true }
         guard model.visible else { return false }
         if model.trackpad && tcPadRect(bounds.size, BCDTouchSafeArea.uiInsets()).contains(point) { return true }
         for item in model.items.reversed() {
@@ -253,6 +262,10 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
         case 25: TCInputMeasurement.shared.start()
         case 26: guard TCCloudModel.shared.testDownload() else { return 0 }
         case 27: TCCloudModel.shared.writeTestStatus()
+        case 28: model.setFullScreenTrackpad(y >= 0.5)
+        case 29:
+            guard !TCCloudModel.shared.busy else { return 0 }
+            model.cloud = false; model.menu = false
         default: return 0
         }
         return 1

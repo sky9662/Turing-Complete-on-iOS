@@ -17,6 +17,8 @@ struct TCLayoutDocument: Codable, Equatable {
     var layoutScale = 1.0
     var sensitivity = 1.0
     var trackpad = true
+    // Optional so existing v1 documents decode without a migration or rewrite.
+    var fullScreenTrackpad: Bool? = nil
 }
 enum TCLayoutStore {
     enum Invalid: Error { case version, bounds, duplicate, action }

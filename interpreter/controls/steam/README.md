@@ -44,8 +44,8 @@ names map only to this app's own Turing Complete save folder. Multiple cloud
 roots require a choice; unknown/empty roots are held rather than guessed.
 There is no deletion propagation or automatic background upload in this version.
 
-The Windows map accepts Valve's documented WinAppDataRoaming and WinAppDataLocal
-names, with or without the separator after the root placeholder. Legacy aliases
+The map accepts Valve's documented SteamCloudDocuments, WinAppDataRoaming and
+WinAppDataLocal names, with or without the separator after the root placeholder. Legacy aliases
 remain accepted. Only the same progress-file allowlist is mapped.
 Development launches with TCI_LOCAL_CONTROL=1 can export a bounded app-local
 TCCloud-status.json (file metadata and panel state, never tokens or transfer URLs).
@@ -79,5 +79,6 @@ https://partner.steamgames.com/doc/features/cloud
 https://partner.steamgames.com/doc/api/ISteamRemoteStorage
 
 The app-local USB test hook can display the panel, begin/cancel a normal QR
-challenge and request a read-only comparison. It cannot select a sync direction,
-confirm a conflict, upload/download files, or operate other apps.
+challenge and request a read-only comparison. A separately opted-in development
+launch can download from one unambiguous audited root as described above. It
+cannot confirm UI dialogs, upload files, or operate other apps.

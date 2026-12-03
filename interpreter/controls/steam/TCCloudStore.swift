@@ -55,7 +55,7 @@ enum TCCloudStore {
     static func localPath(_ remote: String) -> String? {
         let text = remote.replacingOccurrences(of: "\\", with: "/")
         if allowed(text) { return text }
-        for root in ["MacAppSupport", "WinAppDataRoaming", "WinAppDataLocal", "WinAppData", "WinLocalAppData", "LinuxXdgDataHome"] {
+        for root in ["SteamCloudDocuments", "MacAppSupport", "WinAppDataRoaming", "WinAppDataLocal", "WinAppData", "WinLocalAppData", "LinuxXdgDataHome"] {
             for prefix in ["%\(root)%/Turing Complete/", "%\(root)%Turing Complete/"] where text.hasPrefix(prefix) {
                 let rest = String(text.dropFirst(prefix.count)); return allowed(rest) ? rest : nil
             }

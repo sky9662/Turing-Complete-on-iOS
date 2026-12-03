@@ -15,6 +15,7 @@ import Foundation
     @Published var layoutScale = 1.0
     @Published var sensitivity = 1.0
     @Published var trackpad = true
+    @Published var fullScreenTrackpad = false
     @Published var layouts = BCDTouchLayouts()
     @Published var editing = false
     @Published var menu = false
@@ -39,6 +40,7 @@ import Foundation
                 items = doc.items; profiles = doc.profiles; layouts.activeID = doc.activeID
                 visible = doc.visible; opacity = doc.opacity; layoutScale = doc.layoutScale
                 sensitivity = doc.sensitivity; trackpad = doc.trackpad; baseline = items
+                fullScreenTrackpad = doc.fullScreenTrackpad ?? false
             } catch {
                 layouts.readOnly = true
                 self.error = "The saved controls could not be read. The original file is preserved; changes cannot be saved."
@@ -153,6 +155,7 @@ import Foundation
     func setLayoutScale(_ value: Double) { TCControlReset(); layoutScale = min(max(value, 0.5), 2); persist() }
     func setSensitivity(_ value: Double) { sensitivity = min(max(value, 0.25), 3); persist() }
     func setTrackpad(_ value: Bool) { TCControlReset(); trackpad = value; persist() }
+    func setFullScreenTrackpad(_ value: Bool) { TCControlReset(); fullScreenTrackpad = value; persist() }
     func setVisible(_ value: Bool) { TCControlReset(); visible = value; persist() }
     func editControls() { TCControlReset(); menu = false; baseline = items; select(nil); editing = true }
     func done() {
@@ -200,7 +203,8 @@ import Foundation
         refreshLayouts()
         guard !layouts.readOnly else { return }
         let doc = TCLayoutDocument(items: items, profiles: profiles, activeID: layouts.activeID ?? "",
-            visible: visible, opacity: opacity, layoutScale: layoutScale, sensitivity: sensitivity, trackpad: trackpad)
+            visible: visible, opacity: opacity, layoutScale: layoutScale, sensitivity: sensitivity, trackpad: trackpad,
+            fullScreenTrackpad: fullScreenTrackpad)
         do { try TCLayoutStore.write(doc, to: url); error = nil }
         catch { self.error = "Controls could not be saved. Your previous configuration is preserved." }
     }

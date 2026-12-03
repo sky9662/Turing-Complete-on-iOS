@@ -28,6 +28,13 @@ a virtual mouse button while moving. Cancellation/backgrounding releases inputs.
 Overlapping controls use reference counts so releasing one does not release
 another control bound to the same key/button.
 
+An optional Full-screen trackpad switch in Control settings uses the same relative
+motion/tap/scroll/hold-drag rules over the game area, beneath virtual keys and the
+toolbar. It also works with virtual keys hidden. Editing and native panels suspend
+the surface and release held inputs. Turning it off restores direct game touches
+and the existing small pad preference. The option persists; old v1 layouts default
+to off without changing their keys or positions.
+
 Layouts are independent of game saves, at Application Support/TCControls/layouts-v1.json.
 The versioned, bounded JSON store writes atomically and retains a valid previous
 configuration as .backup. An unreadable/newer file is preserved in read-only mode.

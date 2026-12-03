@@ -22,6 +22,16 @@ pad.update([CGPoint(x: 30, y: -10)], time: 2.1)
 pad.update([], time: 2.2)
 check(events == [.move(30, -10)], "movement is not a click")
 events = []
+pad.update([CGPoint(x: 1200, y: 800)], time: 2.3)
+check(events.isEmpty, "full-screen first contact does not teleport cursor")
+pad.update([CGPoint(x: 1230, y: 790)], time: 2.4)
+pad.update([], time: 2.5)
+check(events == [.move(30, -10)], "full-screen movement is independent of contact origin")
+events = []
+pad.update([CGPoint(x: 300, y: 200)], time: 2.6)
+check(events.isEmpty, "lift and rebase never moves cursor")
+pad.cancel()
+events = []
 pad.update([.zero, CGPoint(x: 10, y: 10)], time: 3)
 pad.update([CGPoint(x: 20, y: 30), CGPoint(x: 30, y: 40)], time: 3.1)
 pad.update([], time: 3.2)
@@ -64,6 +74,10 @@ var doc = TCLayoutDocument(items: [item], profiles: [.init(id: "user1", name: "C
 try TCLayoutStore.write(doc, to: url)
 let roundtrip = try TCLayoutStore.read(url)
 check(roundtrip == doc, "full layout roundtrip")
+check(roundtrip.fullScreenTrackpad == nil, "legacy document retains optional default")
+var fullScreenDoc = doc; fullScreenDoc.fullScreenTrackpad = true
+let fullScreenRoundtrip = try JSONDecoder().decode(TCLayoutDocument.self, from: JSONEncoder().encode(fullScreenDoc))
+check(fullScreenRoundtrip == fullScreenDoc, "full-screen option roundtrip preserves layout")
 let original = try Data(contentsOf: url)
 doc.opacity = 0.4
 try TCLayoutStore.write(doc, to: url)
