@@ -201,7 +201,7 @@ private final class TCTouchpadView: UIView {
     deinit { NotificationCenter.default.removeObserver(self) }
     @objc private func resign() { TCControlReset(); model.toolbarVisible = false; model.persist() }
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
-    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         !model.editing && !model.menu && !model.help && !model.cloud && !keyboardField.isFirstResponder
     }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
