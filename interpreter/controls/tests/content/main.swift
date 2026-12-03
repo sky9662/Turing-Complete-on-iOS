@@ -189,4 +189,34 @@ rejects("protobuf field beyond format range") {
     var encoder = ProtobufEncoder(); encoder.writeVarint(UInt64(0x20000000) << 3)
     var decoder = ProtobufDecoder(encoder.data); _ = try decoder.readTag()
 }
-print("Steam content: \(checks) synthetic AES, framed identity, Mac case/link and malformed/bounds checks PASS")
+let fixtureURL=URL(fileURLWithPath:CommandLine.arguments[1])
+let chunkFixture=try JSONSerialization.jsonObject(with:Data(contentsOf:fixtureURL)) as! [String:Any]
+let plaintext=Data(base64Encoded:chunkFixture["plaintext"] as! String)!
+let hashText=chunkFixture["sha1"] as! String
+let hash=Data(stride(from:0,to:hashText.count,by:2).map { offset -> UInt8 in
+    let start=hashText.index(hashText.startIndex,offsetBy:offset)
+    return UInt8(hashText[start..<hashText.index(start,offsetBy:2)],radix:16)!
+})
+let adler=(chunkFixture["adler"] as! NSNumber).uint32Value
+for vector in chunkFixture["cases"] as! [[String:Any]] {
+    let data=Data(base64Encoded:vector["data"] as! String)!
+    let name=vector["name"] as! String
+    if vector["valid"] as! Bool {
+        check(try SteamChunkDecoder.decodeDecrypted(data,expectedSize:plaintext.count,sha1:hash,adler:adler) == plaintext,name)
+        rejects(name+" wrong SHA1") { _ = try SteamChunkDecoder.decodeDecrypted(data,expectedSize:plaintext.count,sha1:Data(count:20),adler:adler) }
+        rejects(name+" wrong Adler") { _ = try SteamChunkDecoder.decodeDecrypted(data,expectedSize:plaintext.count,sha1:hash,adler:adler ^ 1) }
+        rejects(name+" wrong length") { _ = try SteamChunkDecoder.decodeDecrypted(data,expectedSize:plaintext.count+1,sha1:hash,adler:adler) }
+    } else {
+        rejects(name) { _ = try SteamChunkDecoder.decodeDecrypted(data,expectedSize:plaintext.count,sha1:hash,adler:adler) }
+    }
+}
+let encryptedChunk=Data(base64Encoded:chunkFixture["encrypted_vzstd"] as! String)!
+let descriptor=DepotManifest.ChunkEntry(sha:hash,crc:adler,offset:0,
+    compressedSize:UInt32(encryptedChunk.count),uncompressedSize:UInt32(plaintext.count))
+check(try SteamChunkDecoder.process(encryptedChunk,depotKey:key,chunk:descriptor) == plaintext,"encrypted zstd complete pipeline")
+rejects("ciphertext transport length") { _ = try SteamChunkDecoder.process(encryptedChunk.dropLast(16),depotKey:key,chunk:descriptor) }
+for size in [0,Int(DepotManifest.maximumChunkBytes)+1] {
+    rejects("chunk output bound") { _ = try SteamChunkDecoder.decodeDecrypted(Data([1]),expectedSize:size,sha1:hash,adler:adler) }
+}
+rejects("chunk hash length") { _ = try SteamChunkDecoder.decodeDecrypted(plaintext,expectedSize:plaintext.count,sha1:Data(count:19),adler:adler) }
+print("Steam content: \(checks) synthetic AES, framed identity, Mac case/link, chunk decode/integrity and malformed/bounds checks PASS")

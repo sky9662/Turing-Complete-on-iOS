@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #ifndef TC_CONTROLS_BRIDGE_H
 #define TC_CONTROLS_BRIDGE_H
+#include "steam/SteamChunkBridge.h"
 void TCControlMouse(int button, int down);
 void TCControlKey(int virtualKey, int down);
 void TCControlMove(double x, double y);

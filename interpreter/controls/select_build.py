@@ -18,6 +18,12 @@ def section(text, start, end):
     return text.split(start,1)[1].split(end,1)[0]
 
 def isolated(paths, original_recipe, recipe, original_workflow, workflow):
+    # A new/changed native content decoder or its dependency must execute its
+    # host fixtures on ARM64, rather than only cross-compiling on Intel.
+    native_content = {'SteamChunkBridge.c', 'SteamChunkBridge.h',
+                      'build_decoder.sh', 'prepare_zstd.py'}
+    if any(p.startswith('interpreter/controls/steam/') and
+           pathlib.PurePosixPath(p).name in native_content for p in paths): return False
     if any(p not in ALLOWED and not p.startswith('interpreter/controls/') for p in paths): return False
     try:
         # The interpreter, keyboard, trampoline and rewritten native fixture must

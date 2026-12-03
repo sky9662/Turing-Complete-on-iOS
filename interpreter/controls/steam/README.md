@@ -78,6 +78,30 @@ tree and use writes that cannot follow symlinks. No such install path is exposed
 by these primitives. Client-customized executable flags remain explicit and are
 not rewritten or stripped.
 
+`SteamChunkDecoder` decrypts, decodes and verifies individual chunks in memory.
+It supports raw data, single-entry PKZip (stored/deflate including descriptors),
+VZa/LZMA1 and VSZa/Zstandard. Recognized corrupt containers never fall back to raw
+data. Exact output length, mandatory manifest SHA-1 and zero-seeded Adler-32 are
+checked, even when the listed Adler value is zero; compressed containers also
+check their CRC32. Bare LZMA streams and delta formats are not supported.
+Input/output are limited to 64 MiB plus container overhead; LZMA decoder memory
+is limited to 64 MiB and Zstandard context allocations to 32 MiB, with a 64 MiB
+maximum frame window. No filesystem, live CDN requests or install UI is added.
+
+Zstandard 1.6.0 is built from the official unmodified release, commit
+`916e8e70b33317d469a41ee837e47317807815c8`, archive SHA-256
+`2ba599ae2a257976278e7e71e998433a387bfd18aa7b78678229fd5d84f5e9b8`.
+The decompression-only source list/flags are in `build_decoder.sh`; dependency
+symbols stay private, and the framework carries its BSD licence and exact source
+archive. System zlib and liblzma are linked normally from the SDK. The minimal
+liblzma ABI/alone wrapper is adapted from the pinned BCD `lzma_shim.c`, retaining
+its copyright/Converter Exception notices. The upstream educational Zstandard
+decoder, its longjmp error path and optional checksum bypass are not used.
+Independent vectors are generated with system encoders by
+`tests/content/generate_chunks.py`; host tests cover all formats and the complete
+AES-to-verified-chunk path. The Linux `tests/test_chunk_decoder.py` also exercises
+mutations and structured malformed inputs under ASan/UBSan with leak detection.
+
 Format references: [Steam content protobuf](https://github.com/SteamTracking/Protobufs/blob/master/steam/content_manifest.proto)
 and [SteamKit manifest framing](https://github.com/SteamRE/SteamKit/blob/master/SteamKit2/SteamKit2/Types/DepotManifest.cs).
 The offline content tests use synthetic frames, paths and keys, never private

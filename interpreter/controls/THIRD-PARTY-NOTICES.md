@@ -1,3 +1,22 @@
+# Turing Complete adapter dependency additions (2026-12-04)
+
+The retained BCD/Madeira notice below describes that upstream project; this
+adapter includes only the scoped files identified in README.md and steam/README.md.
+It does not include the upstream Wine/FEX/download application.
+
+This adapter additionally statically links the decompression-only portion of
+Meta Platforms Zstandard 1.6.0 (commit 916e8e70b33317d469a41ee837e47317807815c8),
+under its BSD-3-Clause option. Copyright (c) Meta Platforms, Inc. and affiliates.
+The exact upstream archive and BSD licence accompany TCControls.framework;
+steam/build_decoder.sh and prepare_zstd.py record sources, flags and digest.
+No upstream source changes are made. System zlib and liblzma link from the SDK.
+The bounded LZMA wrapper derives from BCD lzma_shim.c, copyright 2026 Jfishin,
+125hz, GPL-3.0-or-later plus the Madeira Converter Exception. New bridge/decoder
+code retains those compatible terms. The BCD educational zstd decoder is not
+included.
+
+---
+
 # Third-party components
 
 **BCD** is a fork of **Madeira** by Will Faust and its contributors. Everything

@@ -15,9 +15,10 @@ out="$(cd "$1" && pwd)"
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 fw="$out/TCControls.framework"
 mkdir -p "$fw"
+bash "$source_dir/steam/build_decoder.sh" "$out/chunk-ios" arm64-apple-ios17.0 iphoneos
 xcrun --sdk iphoneos swiftc -target arm64-apple-ios17.0 -sdk "$sdk" -swift-version 5 -O \
     -emit-library -module-name TCControls -import-objc-header "$source_dir/TCControlsBridge.h" \
-    "$source_dir"/*.swift "$source_dir"/steam/*.swift -Xlinker -undefined -Xlinker dynamic_lookup \
+    "$source_dir"/*.swift "$source_dir"/steam/*.swift "$out/chunk-ios/libTCSteamChunk.a" -lz -llzma -Xlinker -undefined -Xlinker dynamic_lookup \
     -Xlinker -install_name -Xlinker @rpath/TCControls.framework/TCControls -o "$fw/TCControls"
 cat > "$fw/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -26,18 +27,25 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>142</string>
+<key>CFBundleVersion</key><string>143</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
 PLIST
 cp "$source_dir/LICENSE" "$source_dir/LICENSE-BCD.md" "$source_dir/THIRD-PARTY-NOTICES.md" "$source_dir/README.md" "$fw/"
 cp "$source_dir/steam/LICENSE-EXCEPTION.md" "$fw/"
+cmp "$source_dir/steam/LICENSE-Zstandard.txt" "$out/chunk-ios/dependency/zstd-1.6.0/LICENSE"
+cp "$source_dir/steam/LICENSE-Zstandard.txt" "$fw/"
+cp "$out/chunk-ios/dependency/zstd-1.6.0.tar.gz" "$fw/Zstandard-source.tar.gz"
 xcrun lipo "$fw/TCControls" -verify_arch arm64
 xcrun vtool -show-build "$fw/TCControls" | grep -i 'platform IOS'
 xcrun nm -gUj "$fw/TCControls" | grep -Fx _TCInstallTouchControls
 xcrun nm -gUj "$fw/TCControls" | grep -Fx _TCTouchControlsTestAction
 xcrun nm -gUj "$fw/TCControls" | grep -Fx _TCApplyPendingCloudBeforeGame
+if xcrun nm -gUj "$fw/TCControls" | grep -Eq '^_(ZSTD|FSE|HUF|XXH)'; then
+    echo 'Decoder dependency symbols must remain private to TCControls' >&2
+    exit 1
+fi
 # Full corresponding source, including modifications and build recipes.
 git -C "$source_dir/../.." archive --format=tar.gz -o "$out/TCControls-source.tgz" HEAD
 # Host tests exercise the actual persistence and gesture/press rules, not a UI mock.
@@ -49,16 +57,18 @@ xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/steam/TCCloudStore.sw
 "$out/cloud-store-test" "$out/cloud-test-data"
 # Compile the real CM/auth/Cloud transport on the host too, with offline wire
 # fixtures. No Keychain item, Steam account or live network request is used.
+bash "$source_dir/steam/build_decoder.sh" "$out/chunk-host" "$(uname -m)-apple-macos14.0" macosx
+steam_link=(-import-objc-header "$source_dir/steam/SteamChunkBridge.h" "$out/chunk-host/libTCSteamChunk.a" -lz -llzma)
 steam_host=()
 for file in "$source_dir"/steam/*.swift; do
     case "$(basename "$file")" in TCCloudModel.swift|SteamQRAuth.swift) ;; *) steam_host+=("$file");; esac
 done
-xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "$source_dir/tests/cloud_transport/main.swift" -o "$out/cloud-transport-test"
+xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/cloud_transport/main.swift" -o "$out/cloud-transport-test"
 "$out/cloud-transport-test"
-xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "$source_dir/tests/auth/main.swift" -o "$out/steam-auth-test"
+xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/auth/main.swift" -o "$out/steam-auth-test"
 "$out/steam-auth-test"
-xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "$source_dir/tests/content/main.swift" -o "$out/steam-content-test"
-"$out/steam-content-test"
+xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/content/main.swift" -o "$out/steam-content-test"
+"$out/steam-content-test" "$source_dir/tests/content/chunks.json"
 
 xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined "$source_dir/tests/audio_pcm.c" -o "$out/audio-pcm-test"
 "$out/audio-pcm-test"
