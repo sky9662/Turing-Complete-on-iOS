@@ -64,6 +64,12 @@ xcrun --sdk macosx clang -target arm64-apple-macos14.0 -fobjc-arc -O2 -Wall -Wex
 # Test the core, including rejected control transfers and bounded loops.
 xcrun --sdk macosx clang++ -target arm64-apple-macos14.0 "${flags[@]}" -DTCI_TEST -DTCI_INSTRUCTION_BUDGET=1000000 "$repo/interpreter/runtime/bridge.cc" "$repo/interpreter/runtime/test_bridge.cc" "$libraries/macosx/libvixl.a" -Wl,-export_dynamic -o "$out/core-test"
 "$out/core-test"
+# Exercise a finite workload beyond the former 100M limit with the actual
+# production allowance. The small-budget core above still rejects infinite code.
+xcrun --sdk macosx clang -target arm64-apple-macos14.0 -c "$repo/interpreter/runtime/long_budget.s" -o "$out/long-budget.o"
+python3 "$repo/interpreter/runtime/verify_long_budget.py" "$out/long-budget.o"
+xcrun --sdk macosx clang++ -target arm64-apple-macos14.0 "${flags[@]}" -DTCI_TEST "$repo/interpreter/runtime/bridge.cc" "$repo/interpreter/runtime/test_long_budget.cc" "$libraries/macosx/libvixl.a" -Wl,-export_dynamic -o "$out/long-budget-test"
+"$out/long-budget-test"
 python3 -m venv "$out/python"
 "$out/python/bin/python" -m pip install --disable-pip-version-check lief==1.0.0
 # Native executable and wrappers are independent source; no commercial input.

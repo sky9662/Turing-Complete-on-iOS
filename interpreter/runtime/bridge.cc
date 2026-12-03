@@ -28,7 +28,7 @@ namespace {
 constexpr uint64_t max_arena = 128 * 1024 * 1024;
 constexpr uint64_t max_total = 256 * 1024 * 1024;
 #ifndef TCI_INSTRUCTION_BUDGET
-#define TCI_INSTRUCTION_BUDGET 100000000
+#define TCI_INSTRUCTION_BUDGET UINT64_C(10000000000)
 #endif
 constexpr uint64_t instruction_budget = TCI_INSTRUCTION_BUDGET;
 enum class Phase { Writing, Sealed };

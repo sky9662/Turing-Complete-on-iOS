@@ -123,10 +123,18 @@ arguments or pointer are forwarded to clock_gettime. Native comparison checks
 the result against a bracketing realtime interval and rejects both an interior
 symbol address and a non-call branch to the same entry.
 
-At the unchanged instruction limit, the local journal records total dispatches,
+The production allowance is 10,000,000,000 dispatches per invocation, including
+callbacks. It stays finite and is never reset by sleep or clock callbacks.
+Exhaustive finite workloads can exceed the former 100,000,000-dispatch allowance.
+An independent 120,000,005-dispatch loop now checks the production configuration
+against a 40,000,000 arithmetic result; the original core tests retain a separate
+1,000,000-dispatch override and still reject infinite loops. No additional
+external target, executable mapping or data-memory permission is admitted.
+
+At the instruction limit, the local journal records total dispatches,
 successful positive-duration sleeps and dispatches since the last such sleep.
 These counters distinguish waiting workers from uninterrupted computation;
-they do not reset or increase the instruction budget or admit another callback.
+the counters do not reset the instruction budget or admit another callback.
 
 Other external interpreted transfers remain rejected. Diagnostics record the previous
 branch category and register, entry-register matches and a resolved native
@@ -184,7 +192,7 @@ X0 and the Darwin carry/error convention are preserved. Logical reservations
 are bounded at 16 GiB each, 16 regions and 256 GiB total. Accessible and retained
 backing data are each capped at 256 MiB; NONE preserves old bytes but retains
 its backing charge until unmap. Code-arena limits (128/256 MiB), native stack
-checks and the instruction budget are unchanged. This remains trusted-code
+checks remain in place; the finite production instruction allowance is documented above. This remains trusted-code
 interpretation, not a general memory sandbox.
 
 `patch_vixl_memory.py` verifies exact normalized SHA-256 hashes for the two
