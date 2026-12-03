@@ -38,24 +38,31 @@ enum SteamContentCipher {
             throw SteamError.decryptionFailed("The payload IV could not be decoded.")
         }
         let body = encrypted.dropFirst(16)
-        var output = Data(count: body.count + 16)
+        var output = Data(count: body.count)
         var length = 0
         let status = depotKey.withUnsafeBytes { key in
             iv.withUnsafeBytes { vector in
                 body.withUnsafeBytes { input in
                     output.withUnsafeMutableBytes { destination in
                         CCCrypt(CCOperation(kCCDecrypt), CCAlgorithm(kCCAlgorithmAES),
-                                CCOptions(kCCOptionPKCS7Padding), key.baseAddress!, 32,
+                                CCOptions(0), key.baseAddress!, 32,
                                 vector.baseAddress!, input.baseAddress!, body.count,
-                                destination.baseAddress!, body.count + 16, &length)
+                                destination.baseAddress!, body.count, &length)
                     }
                 }
             }
         }
-        guard status == kCCSuccess, length <= body.count else {
+        guard status == kCCSuccess, length == body.count else {
             throw SteamError.decryptionFailed("Steam's encrypted payload could not be decoded.")
         }
-        output.count = length
+        // Validate every PKCS7 byte ourselves. Depot encryption is not
+        // authenticated: successful AES/padding alone never proves integrity;
+        // callers must still verify manifest chunk/file hashes before use.
+        guard let last = output.last, last >= 1, last <= 16,
+              output.suffix(Int(last)).allSatisfy({ $0 == last }) else {
+            throw SteamError.decryptionFailed("The encrypted payload has invalid padding.")
+        }
+        output.removeLast(Int(last))
         return output
     }
 

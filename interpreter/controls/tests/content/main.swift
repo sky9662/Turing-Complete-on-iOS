@@ -84,6 +84,18 @@ rejects("short key") { _ = try SteamContentCipher.decrypt(Data(base64Encoded: kn
 rejects("truncated AES block") { _ = try SteamContentCipher.decrypt(Data(base64Encoded: knownCipher)!.dropLast(), depotKey: key) }
 rejects("wrong key") { _ = try SteamContentCipher.decrypt(Data(base64Encoded: knownCipher)!, depotKey: Data(repeating: 0xff, count: 32)) }
 rejects("empty cipher") { _ = try SteamContentCipher.decrypt(Data(), depotKey: key) }
+// Independent no-padding AES encryptions: reject malformed PKCS7 even if a
+// platform crypto implementation accepts a malformed final block.
+for vector in [
+    "Wm4EVwj7cZbwLlU9AsOmklpuBFcI+3GW8C5VPQLDppI=", // zero padding
+    "Wm4EVwj7cZbwLlU9AsOmkoRxnBqmyogZrS+bj7HTZtE=", // 17-byte padding
+    "Wm4EVwj7cZbwLlU9AsOmkiBiDqQR81ZtnULzqsE55cY="  // mismatched bytes
+] {
+    rejects("malformed PKCS7") { _ = try SteamContentCipher.decrypt(Data(base64Encoded: vector)!, depotKey: key) }
+}
+check(try SteamContentCipher.decrypt(Data(base64Encoded: "Wm4EVwj7cZbwLlU9AsOmkunD74qyNFPm8HSc1jbnqI4=")!, depotKey: key).isEmpty, "complete padding block")
+check(try SteamContentCipher.decrypt(Data(base64Encoded: "Wm4EVwj7cZbwLlU9AsOmkmK14UOKH501I6wGuCtCXKs=")!, depotKey: key) == Data((0..<15).map { UInt8($0) }), "single padding byte with binary data")
+
 
 let basic = envelope([file("Game.app/Contents/MacOS/Main", flags: 0x20)])
 let manifest = try parse(basic)
