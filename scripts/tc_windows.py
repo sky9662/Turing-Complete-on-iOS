@@ -26,6 +26,54 @@ def u64(b,p): return struct.unpack_from("<Q",b,p)[0]
 def set32(b,p,n): struct.pack_into("<I",b,p,n)
 def set64(b,p,n): struct.pack_into("<Q",b,p,n)
 def align(n,a=8): return (n+a-1)//a*a
+
+def normalize_linkedit_string_pool(raw):
+    """Align a trailing ARM64 string pool before ordinary code signing.
+
+    Apple ld64 aligns LINKEDIT atoms to pointer size (LinkEditClassic.hpp):
+    https://github.com/apple-oss-distributions/ld64/blob/ld64-957.1/src/ld/LinkEditClassic.hpp
+    Some rewriting tools
+    place strings immediately after an odd-length 32-bit indirect table.
+    Only the bounded, unsigned trailing-pool layout is supported here; code,
+    symbol indexes and all existing data offsets remain unchanged.
+    """
+    b=thin(raw)
+    if bytes(b)!=bytes(raw): raise ValueError("normalize a thin ARM64 image first")
+    cs=commands(b)
+    symbols=[x for c,x in cs if c==2]
+    if not symbols: return bytes(b)
+    if len(symbols)!=1 or len(symbols[0])!=24: raise ValueError("invalid symbol command")
+    sym=symbols[0]; off,count,start,size=struct.unpack_from('<4I',sym,8)
+    if start+size>len(b) or off+count*16>start: raise ValueError("invalid string pool bounds")
+    if start%8==0: return bytes(b)
+    if any(c==SIG for c,_ in cs): raise ValueError("align string pool before signing")
+    links=[x for c,x in cs if c==SEG and bytes(x[8:24]).rstrip(b'\0')==b'__LINKEDIT']
+    if len(links)!=1: raise ValueError("expected one LINKEDIT segment")
+    link=links[0]; vm,vmsize,fileoff,filesize=struct.unpack_from('<4Q',link,24)
+    if u32(link,64) or fileoff+filesize!=len(b) or not fileoff<=off<=start or start+size!=len(b):
+        raise ValueError("string pool must end unsigned LINKEDIT")
+    # Fail closed if another offset-bearing record extends into/after strings.
+    data_commands={0x1e,0x26,0x29,0x2b,0x2e,0x80000033,0x80000034}
+    for c,x in cs:
+        ranges=[]
+        if c in data_commands:
+            if len(x)!=16: raise ValueError("invalid LINKEDIT data command")
+            ranges=[struct.unpack_from('<2I',x,8)]
+        elif c in (0x22,0x80000022):
+            if len(x)!=48: raise ValueError("invalid dyld info command")
+            ranges=[struct.unpack_from('<2I',x,p) for p in range(8,48,8)]
+        elif c==0xb:
+            if len(x)!=80: raise ValueError("invalid dynamic symbol command")
+            ranges=[(u32(x,p),u32(x,p+4)*stride) for p,stride in ((32,8),(40,56),(48,4),(56,4),(64,8),(72,8))]
+        for p,n in ranges:
+            if n and (p<fileoff or p+n>start): raise ValueError("overlapping LINKEDIT records")
+    padding=align(start)-start
+    if filesize+padding>vmsize: raise ValueError("LINKEDIT virtual capacity exceeded")
+    b[start:start]=b'\0'*padding
+    set32(sym,16,start+padding);set64(link,48,filesize+padding)
+    p=32
+    for _,x in cs: b[p:p+len(x)]=x;p+=len(x)
+    return bytes(b)
 def string(b,p,end):
     if p>=end: raise ValueError("invalid Mach-O string offset")
     z=b.find(b"\0",p,end)

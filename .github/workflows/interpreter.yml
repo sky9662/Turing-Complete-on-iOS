@@ -36,6 +36,7 @@ jobs:
         run: |
           set -euxo pipefail
           python3 interpreter/test_abi_audit.py
+          python3 scripts/test_tc_windows.py
           python3 interpreter/controls/tests/test_select.py
           python3 interpreter/controls/tests/test_cached.py
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g interpreter/controls/tests/input_state.c -o "$RUNNER_TEMP/controls-input-test"

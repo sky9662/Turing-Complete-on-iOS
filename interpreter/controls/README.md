@@ -78,6 +78,9 @@ interleave. Run only with game audio muted. TCI-audio-probe.json records progres
 before potentially blocking native cleanup; compilation is not a device result.
 
 Layouts are independent of game saves, at Application Support/TCControls/layouts-v1.json.
+The default mouse pointer uses a white PC arrow with a black outline and its
+hotspot at the upper-left tip. The existing shim still handles hide/unhide,
+positioning and the game's custom cursors; controls keep the same input mapping.
 The versioned, bounded JSON store writes atomically and retains a valid previous
 configuration as .backup. An unreadable/newer file is preserved in read-only mode.
 Named layouts, labels, shapes, opacity, scale and pointer speed survive restart.

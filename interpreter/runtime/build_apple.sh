@@ -53,7 +53,7 @@ xcrun --sdk macosx clang -target arm64-apple-macos14.0 -fobjc-arc -framework Fou
 events="$out/iphoneos/TCEvents.framework"
 mkdir -p "$events"
 bash "$repo/interpreter/controls/build.sh" "$out/iphoneos"
-xcrun --sdk iphoneos clang -target arm64-apple-ios17.0 -fobjc-arc -O2 -Wall -Wextra -Werror -DTCI_LOCAL_CONTROL=1 -DTCI_TOUCH_CONTROLS=1 -dynamiclib -framework Foundation -framework UIKit -F "$out/iphoneos" -framework TCControls -Wl,-undefined,dynamic_lookup "$repo/interpreter/runtime/application_event.m" "$repo/interpreter/controls/text_input.m" "$repo/interpreter/controls/performance.m" "$repo/interpreter/controls/audio_probe.m" "$repo/interpreter/controls/audio_compat.m" "$repo/interpreter/controls/controls_bridge.m" -install_name @rpath/TCEvents.framework/TCEvents -o "$events/TCEvents"
+xcrun --sdk iphoneos clang -target arm64-apple-ios17.0 -fobjc-arc -O2 -Wall -Wextra -Werror -DTCI_LOCAL_CONTROL=1 -DTCI_TOUCH_CONTROLS=1 -dynamiclib -framework Foundation -framework UIKit -F "$out/iphoneos" -framework TCControls -Wl,-undefined,dynamic_lookup "$repo/interpreter/runtime/application_event.m" "$repo/interpreter/controls/text_input.m" "$repo/interpreter/controls/performance.m" "$repo/interpreter/controls/audio_probe.m" "$repo/interpreter/controls/audio_compat.m" "$repo/interpreter/controls/cursor_arrow.m" "$repo/interpreter/controls/controls_bridge.m" -install_name @rpath/TCEvents.framework/TCEvents -o "$events/TCEvents"
 cp "$out/iphoneos/TCI.framework/Info.plist" "$events/Info.plist"
 plutil -replace CFBundleExecutable -string TCEvents "$events/Info.plist"
 plutil -replace CFBundleIdentifier -string com.sky9662.tcevents "$events/Info.plist"

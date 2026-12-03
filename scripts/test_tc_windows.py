@@ -13,6 +13,39 @@ def sample():
     b=bytearray(hdr+cmds);b.extend(b"\0"*(1312-len(b)));b[1024:1028]=b"CODE"
     return bytes(b)
 class Test(unittest.TestCase):
+    def string_pool_fixture(self):
+        text=bytearray(72);struct.pack_into('<II',text,0,SEG,72);text[8:14]=b'__TEXT'
+        link=bytearray(72);struct.pack_into('<II',link,0,SEG,72);link[8:18]=b'__LINKEDIT'
+        struct.pack_into('<4Q',link,24,4096,4096,512,44)
+        sym=struct.pack('<6I',2,24,512,1,548,8)
+        dys=bytearray(80);struct.pack_into('<II',dys,0,0xb,80)
+        struct.pack_into('<2I',dys,56,544,1)
+        cmds=text+link+sym+dys
+        b=bytearray(struct.pack('<8I',0xfeedfacf,ARM64,0,6,4,len(cmds),0x80,0)+cmds)
+        b.extend(b'\0'*(556-len(b)))
+        struct.pack_into('<IBBHQ',b,512,1,0xf,1,0,0x1000)
+        b[548:]=b'\0_name\0\0'
+        return bytes(b)
+    def test_align_trailing_strings(self):
+        raw=self.string_pool_fixture();result=normalize_linkedit_string_pool(raw)
+        self.assertEqual(len(result),len(raw)+4)
+        self.assertEqual(result[512:548],raw[512:548])
+        self.assertEqual(result[548:552],b'\0'*4)
+        self.assertEqual(result[552:],raw[548:])
+        sym=next(x for c,x in commands(result) if c==2)
+        self.assertEqual(u32(sym,16),552)
+        self.assertEqual(inspect(result)['exports'],['_name'])
+        self.assertEqual(normalize_linkedit_string_pool(result),result)
+        self.assertEqual(raw,self.string_pool_fixture())
+    def test_refuse_unsafe_string_layout(self):
+        raw=self.string_pool_fixture()
+        with self.assertRaises(ValueError):normalize_linkedit_string_pool(raw+b'X')
+        overlap=bytearray(raw);dys=32+72+72+24
+        set32(overlap,dys+56,548)
+        with self.assertRaises(ValueError):normalize_linkedit_string_pool(overlap)
+        signed=bytearray(raw);set32(signed,16,5);set32(signed,20,u32(signed,20)+16)
+        end=32+u32(raw,20);signed[end:end+16]=struct.pack('<4I',SIG,16,len(raw),0)
+        with self.assertRaises(ValueError):normalize_linkedit_string_pool(signed)
     def test_convert(self):
         raw=sample();result=convert(raw,{"old":"@rpath/new.framework/new"})
         self.assertEqual(inspect(result)["platforms"],[2])

@@ -12,7 +12,7 @@ import sys
 import lief
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / 'scripts'))
-from tc_windows import thin, commands, u32, inspect
+from tc_windows import thin, commands, u32, inspect, normalize_linkedit_string_pool
 
 HOOKS = {'_c_get_memory': 'allocate', '_c_get_persistent_memory': 'persistent',
          '_c_set_protection': 'transition', '_c_jit': 'invoke', '_c_free_memory': 'free'}
@@ -148,6 +148,7 @@ def prepare(source, output, report, trampoline):
     # All five original entry points are redirected to the explicit bridge.
     b.get_symbol('_pthread_jit_write_protect_np').name = '_dlsym'
     b.write(str(output))
+    output.write_bytes(normalize_linkedit_string_pool(output.read_bytes()))
     # LIEF creates a fresh file. Preserve ordinary source permission bits so
     # a rewritten Mac fixture remains executable; never copy setuid/setgid.
     output.chmod(source.stat().st_mode & 0o777)
