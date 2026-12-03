@@ -1,6 +1,15 @@
 #!/bin/bash
 set -euo pipefail
 source_dir="$(cd "$(dirname "$0")" && pwd)"
+python3 - "$source_dir/../runtime/local_control.m" <<'PY'
+import pathlib, re, sys
+source = pathlib.Path(sys.argv[1]).read_text()
+width = int(re.search(r'%([0-9]+)s %lf %lf', source).group(1))
+commands = re.findall(r'"([a-z_]+)"', source.split('const char *uiActions[] = {', 1)[1].split('};', 1)[0])
+assert commands and len(set(commands)) == len(commands)
+assert all(len(command) <= width for command in commands), 'Test command exceeds the bounded parser width'
+print(f'PASS: {len(commands)} app-local test commands fit the bounded parser')
+PY
 mkdir -p "$1"
 out="$(cd "$1" && pwd)"
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
@@ -17,7 +26,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>125</string>
+<key>CFBundleVersion</key><string>126</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>

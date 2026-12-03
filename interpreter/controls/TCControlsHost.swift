@@ -266,6 +266,19 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
         case 29:
             guard !TCCloudModel.shared.busy else { return 0 }
             model.cloud = false; model.menu = false
+        case 30:
+            // Read UIKit's real routing without creating a touch or injecting input.
+            view.layoutIfNeeded()
+            var probes: [String: Bool] = [:]
+            for (name, x, y) in [("center", 0.5, 0.4), ("right", 0.7, 0.55), ("left", 0.3, 0.3)] {
+                let point = CGPoint(x: view.bounds.width * x, y: view.bounds.height * y)
+                probes[name] = view.hitTest(point, with: nil) is TCTouchpadView
+            }
+            let status: [String: Any] = ["full_screen": model.fullScreenTrackpad, "visible": model.visible,
+                "editing": model.editing, "menu": model.menu, "cloud": model.cloud, "trackpad_targets": probes]
+            let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
+            let data = try? JSONSerialization.data(withJSONObject: status, options: [.sortedKeys])
+            try? data?.write(to: URL(fileURLWithPath: home).appendingPathComponent("Documents/TCControls-route.json"), options: .atomic)
         default: return 0
         }
         return 1
