@@ -15,6 +15,7 @@
 // Modified by BCD (thebcd69), 2026-11-05: `CMsgClientLogon.localIPv4()`, the logon's LAN address, sent only with the local network transfer turned on.
 
 // Modified 2026-12-03: app-local Steam Cloud adapter; no LAN transfers or game downloads.
+// Modified 2026-12-04: bounded reads, valid 64-bit varints/tags and sliced Data indexes.
 import Foundation
 
 // MARK: - Steam Protobuf Message Stubs
@@ -136,7 +137,7 @@ struct ProtobufDecoder {
     private(set) var offset: Int = 0
 
     init(_ data: Data) {
-        self.data = data
+        self.data = data.startIndex == 0 ? data : data.withUnsafeBytes { Data($0) }
     }
 
     var isAtEnd: Bool { offset >= data.count }
@@ -147,6 +148,9 @@ struct ProtobufDecoder {
         while offset < data.count {
             let byte = data[offset]
             offset += 1
+            guard shift != 63 || byte <= 1 else {
+                throw SteamError.protobufError("a number field exceeds 64 bits")
+            }
             result |= UInt64(byte & 0x7F) << shift
             if byte & 0x80 == 0 {
                 return result
@@ -167,7 +171,7 @@ struct ProtobufDecoder {
             throw SteamError.protobufError("unknown field type \(wireTypeRaw)")
         }
         // Tags come from the network: a field number past 32 bits must throw, not trap.
-        guard let fieldNumber = UInt32(exactly: tag >> 3) else {
+        guard let fieldNumber = UInt32(exactly: tag >> 3), fieldNumber > 0, fieldNumber <= 0x1fffffff else {
             throw SteamError.protobufError("a field number is out of range")
         }
         return (fieldNumber: fieldNumber, wireType: wireType)
@@ -183,9 +187,9 @@ struct ProtobufDecoder {
         return Int(length)
     }
 
-    mutating func readBytes() throws -> Data {
+    mutating func readBytes(maximum: Int = Int.max) throws -> Data {
         let length = try readLength()
-        guard offset + length <= data.count else {
+        guard length <= maximum, offset + length <= data.count else {
             throw SteamError.protobufError("it ends inside a data field")
         }
         let bytes = data[offset..<offset + length]
@@ -193,8 +197,8 @@ struct ProtobufDecoder {
         return Data(bytes)
     }
 
-    mutating func readString() throws -> String {
-        let bytes = try readBytes()
+    mutating func readString(maximum: Int = Int.max) throws -> String {
+        let bytes = try readBytes(maximum: maximum)
         guard let str = String(data: bytes, encoding: .utf8) else {
             throw SteamError.protobufError("a text field isn't valid UTF-8")
         }

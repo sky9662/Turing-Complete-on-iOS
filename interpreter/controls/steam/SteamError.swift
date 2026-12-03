@@ -115,7 +115,7 @@ enum SteamError: LocalizedError, Equatable {
         case .appInfoNotFound(let appID):
             return "Steam returned no details for app \(appID)."
         case .depotNotFound:
-            return "This game has no Windows version to download on Steam."
+            return "No compatible Mac version was found for this game."
         case .manifestFetchFailed(let reason):
             return "The game's file list didn't load. \(reason)"
         case .chunkDownloadFailed(let reason):

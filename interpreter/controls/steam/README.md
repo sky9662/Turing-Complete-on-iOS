@@ -27,6 +27,9 @@ Protocol/transport sources are pinned to thebcd69/bcd-games
   SteamConnection,SteamError,SteamMessageCodec,SteamProtocol,SteamSession}.swift
 - app/Madeira/SwiftSteam/Proto/SteamProtoMessages.swift
 - app/Madeira/SwiftSteam/Auth/{SteamAuthAPI,SteamQRAuth,SteamCredentialAuth}.swift
+- app/Madeira/SwiftSteam/Content/{ContentDecryptor,DepotManifest}.swift:
+  the AES portion is split into SteamContentCipher; manifest parsing is extended
+  with bounded framing/identity, file SHA-1, Mac case and symlink handling.
 - app/Madeira/SteamCloud.swift: only listing/download/upload transport, excluding
   Wine folders, remote-cache rewriting, audit state and direct save placement.
 
@@ -53,6 +56,33 @@ control layouts, games, assets and credentials are excluded. Known Steam root
 names map only to this app's own Turing Complete save folder. Multiple cloud
 roots require a choice; unknown/empty roots are held rather than guessed.
 There is no deletion propagation or automatic background upload in this version.
+
+## Content primitives
+
+The content types are preparation for an owned Mac depot downloader. They do
+not fetch game files, write an install tree, convert binaries or install an IPA.
+Depot AES uses the authorized session's 32-byte depot key and Steam's encrypted
+IV followed by CBC/PKCS7 payload. Filename encryption follows the metadata flag;
+plain names are not guessed to be encrypted. A known-answer fixture was generated
+independently with Python cryptography/OpenSSL, including base64 containing `/`.
+
+The parser requires modern payload/metadata/signature/end frames and the selected
+depot and manifest IDs. File/chunk hashes and links are retained, Mac case is
+preserved, and integer lengths, duplicate paths, chunk bounds, file ancestors
+and link expansion are bounded. `..` is evaluated after following known links.
+Signature bytes are retained, including SteamKit cache files' empty signature
+section; parsing does not verify Valve's cryptographic
+signature. A real downloader must obtain the manifest through authenticated
+Steam/HTTPS requests, verify chunks and full files, validate the combined depot
+tree and use writes that cannot follow symlinks. No such install path is exposed
+by these primitives. Client-customized executable flags remain explicit and are
+not rewritten or stripped.
+
+Format references: [Steam content protobuf](https://github.com/SteamTracking/Protobufs/blob/master/steam/content_manifest.proto)
+and [SteamKit manifest framing](https://github.com/SteamRE/SteamKit/blob/master/SteamKit2/SteamKit2/Types/DepotManifest.cs).
+The offline content tests use synthetic frames, paths and keys, never private
+manifests or game bytes. Existing CM/auth/Cloud fixtures also run after shared
+protobuf bounds checks change.
 
 The map accepts Valve's documented SteamCloudDocuments, WinAppDataRoaming and
 WinAppDataLocal names, with or without the separator after the root placeholder. Legacy aliases

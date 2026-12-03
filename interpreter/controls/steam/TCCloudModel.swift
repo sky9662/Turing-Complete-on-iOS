@@ -17,7 +17,7 @@ struct TCCloudRow: Identifiable {
         guard let local, let remote else { return false }
         return Data(Insecure.SHA1.hash(data: local)) == remote.sha
     }
-    var description: String { same ? "Identical" : local == nil ? "Only in Steam Cloud" : remote == nil ? "Only on this iPad" : "Different — choose which copy to keep" }
+    var description: String { same ? "Identical" : local == nil ? "Only in Steam Cloud" : remote == nil ? "Only on this device" : "Different — choose which copy to keep" }
 }
 
 @MainActor final class TCCloudModel: ObservableObject {
@@ -26,7 +26,7 @@ struct TCCloudRow: Identifiable {
     static var support: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].resolvingSymlinksInPath() }
     static var game: URL { support.appendingPathComponent("Turing Complete", isDirectory: true) }
     static var store: URL { support.appendingPathComponent("TCCloud", isDirectory: true) }
-    @Published var message = "Sign in to compare this iPad's progress with Steam Cloud."
+    @Published var message = "Sign in to compare this device's progress with Steam Cloud."
     @Published var account: String? = TCSteamTokens.load()?.account
     @Published var qrImage: UIImage?
     @Published var qrLink: URL?
@@ -46,7 +46,7 @@ struct TCCloudRow: Identifiable {
     private var audited: SteamCloudListing?
 
     init() {
-        if account != nil { message = "Compare this iPad's progress with Steam Cloud before choosing a sync direction." }
+        if account != nil { message = "Compare this device's progress with Steam Cloud before choosing a sync direction." }
         let url = Self.store.appendingPathComponent("startup-status.txt")
         if let raw = try? TCCloudStore.bounded(url), let status = String(data: raw, encoding: .utf8), raw.count <= 4096 {
             message += "\n" + status
@@ -386,16 +386,16 @@ struct TCCloudView: View {
                         }
                         Button("Compare saves") { model.compare() }.disabled(model.busy)
                         ForEach(model.rows) { row in VStack(alignment: .leading) { Text(row.path); Text(row.description).font(.caption).foregroundStyle(.secondary) } }
-                        if model.rows.contains(where: { !$0.same && $0.remote != nil }) { Button("Use Steam Cloud saves on this iPad") { choice = true; confirm = true }.disabled(model.busy) }
-                        if model.rows.contains(where: { !$0.same && $0.local != nil }) { Button("Send this iPad's saves to Steam Cloud") { choice = false; confirm = true }.disabled(model.busy || model.pending) }
+                        if model.rows.contains(where: { !$0.same && $0.remote != nil }) { Button("Use Steam Cloud saves on this device") { choice = true; confirm = true }.disabled(model.busy) }
+                        if model.rows.contains(where: { !$0.same && $0.local != nil }) { Button("Send this device's saves to Steam Cloud") { choice = false; confirm = true }.disabled(model.busy || model.pending) }
                         if model.pending { Text("A verified download is waiting for the next full app launch."); Button("Keep current progress; cancel pending download") { do { try model.cancelPending() } catch { model.message = "The pending record could not be changed. All copies are preserved." } }.disabled(model.busy) }
                     }
                     Section { Button("Sign out") { model.signOut() }.disabled(model.busy) }
                 }
-                Section { Text("Only level progress and circuit saves are synced. Settings and touch layouts stay on this iPad. Missing files are kept on both sides. Steam Cloud may replace an older save; compare before switching devices. Downloads apply at the next full app launch after a local backup and another progress check.").font(.footnote) }
+                Section { Text("Only level progress and circuit saves are synced. Settings and touch layouts stay on this device. Missing files are kept on both sides. Steam Cloud may replace an older save; compare before switching devices. Downloads apply at the next full app launch after a local backup and another progress check.").font(.footnote) }
             }.navigationTitle("Steam Cloud").toolbar { Button("Done") { dismiss() }.disabled(model.busy) }
             .interactiveDismissDisabled(model.busy)
-            .confirmationDialog(choice == true ? "Use Steam Cloud progress?" : "Replace Steam Cloud with this iPad's checkpoint?", isPresented: $confirm, titleVisibility: .visible) {
+            .confirmationDialog(choice == true ? "Use Steam Cloud progress?" : "Replace Steam Cloud with this device's checkpoint?", isPresented: $confirm, titleVisibility: .visible) {
                 Button(choice == true ? "Download and prepare for next launch" : "Back up and upload iPad checkpoint") { if choice == true { model.download() } else { model.upload() } }
                 Button("Cancel", role: .cancel) {}
             } message: { Text(choice == true ? "Current progress is backed up before applying the download. Local-only saves are kept." : "Existing cloud files will be backed up locally before replacement. Steam-only files are kept.") }

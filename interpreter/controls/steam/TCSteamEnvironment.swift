@@ -10,7 +10,7 @@ enum SteamLog {
     static func event(_ text: @autoclosure () -> String) {}
 }
 enum SteamDevice {
-    static let name = "Turing Complete iPad Cloud"
+    static let name = "Turing Complete iOS"
     // Valve's EOSType (SteamKit's generated SteamLanguage.cs): report iOS,
     // without inheriting the upstream macOS client identity on an iPad.
     #if canImport(UIKit)
