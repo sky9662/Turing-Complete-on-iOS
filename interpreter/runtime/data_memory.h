@@ -12,20 +12,25 @@
 // guest flags, file descriptors, fixed addresses or executable permissions.
 // The caller serializes access; VIXL and these trusted fixtures are not a sandbox.
 namespace tci {
-struct MemoryResult { uint64_t value; bool error; };
+struct MemoryResult { uint64_t value; bool error; const char *reason = nullptr; };
 class DataMemory {
     struct Span { uint64_t begin, end; };
     struct Reservation { uint64_t size; std::vector<Span> accessible; };
     std::map<uintptr_t, Reservation> owned;
     uint64_t reserved = 0, accessible = 0;
-    static constexpr uint64_t reserve_limit = UINT64_C(32) << 30;
+    static constexpr uint64_t reserve_limit = UINT64_C(256) << 30;
     static constexpr uint64_t single_limit = UINT64_C(16) << 30;
     static constexpr uint64_t access_limit = UINT64_C(256) << 20;
-    static MemoryResult failure(int e) {
+    static MemoryResult failure(int e, const char *reason = "data_memory_invalid_request") {
         // Explicit Darwin errno values, independent of the host ABI.
+#if defined(__APPLE__)
+        const uint64_t value = e > 0 ? static_cast<uint64_t>(e) : 5;
+#else
         const uint64_t value = e == ENOMEM ? 12 : e == EACCES ? 13 :
-            e == EFAULT ? 14 : e == EBADF ? 9 : e == EINVAL ? 22 : 5;
-        return {value, true};
+            e == EFAULT ? 14 : e == EBADF ? 9 : e == EINVAL ? 22 :
+            e == EPERM ? 1 : e == EAGAIN ? 35 : e == ENOSPC ? 28 : 5;
+#endif
+        return {value, true, reason};
     }
     static bool protection(uint64_t p) { return p <= 3; } // NONE, READ, WRITE, RW
     static int native_protection(uint64_t p) {
@@ -77,12 +82,14 @@ public:
             if (address || x[3] != 0x1002 || (x[4] != UINT64_MAX && x[4] != UINT32_MAX) || x[5])
                 return failure(EINVAL);
             if (!protection(x[2])) return failure(EACCES);
-            if (owned.size() >= 16 || rounded > single_limit || rounded > reserve_limit - reserved ||
-                (x[2] && rounded > access_limit - accessible)) return failure(ENOMEM);
+            if (owned.size() >= 16 || rounded > single_limit || rounded > reserve_limit - reserved)
+                return failure(ENOMEM, "data_memory_reservation_limit");
+            if (x[2] && rounded > access_limit - accessible)
+                return failure(ENOMEM, "data_memory_accessible_limit");
             Reservation record{rounded, {}};
             if (x[2]) record.accessible.push_back({0, rounded});
             void *p = ::mmap(nullptr, rounded, native_protection(x[2]), MAP_PRIVATE | MAP_ANON, -1, 0);
-            if (p == MAP_FAILED) return failure(errno);
+            if (p == MAP_FAILED) return failure(errno, "data_memory_native_mmap_failed");
             const auto base = reinterpret_cast<uintptr_t>(p);
             try { owned.emplace(base, std::move(record)); }
             catch (...) { ::munmap(p, rounded); throw; }
@@ -102,9 +109,10 @@ public:
             if (!protection(x[2])) return failure(EACCES);
             auto next = changed(record.accessible, {address - base, address - base + rounded}, x[2] != 0);
             const auto old_count = amount(record.accessible), next_count = amount(next);
-            if (next_count > access_limit - (accessible - old_count)) return failure(ENOMEM);
+            if (next_count > access_limit - (accessible - old_count))
+                return failure(ENOMEM, "data_memory_accessible_limit");
             if (::mprotect(reinterpret_cast<void *>(address), rounded, native_protection(x[2])) != 0)
-                return failure(errno);
+                return failure(errno, "data_memory_native_mprotect_failed");
             accessible = accessible - old_count + next_count;
             record.accessible.swap(next);
             return {0, false};
@@ -112,7 +120,8 @@ public:
         if (number == 73) {
             // Partial unmapping is outside this initial ABI; no neighboring mapping is touched.
             if (address != base || rounded != record.size) return failure(EINVAL);
-            if (::munmap(reinterpret_cast<void *>(base), record.size) != 0) return failure(errno);
+            if (::munmap(reinterpret_cast<void *>(base), record.size) != 0)
+                return failure(errno, "data_memory_native_munmap_failed");
             reserved -= record.size; accessible -= amount(record.accessible); owned.erase(found);
             return {0, false};
         }

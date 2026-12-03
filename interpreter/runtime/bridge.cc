@@ -241,6 +241,11 @@ void invoke(TCIFrame &frame) {
             sim->ReadNzcv().SetRawValue((sim->ReadNzcv().GetRawValue() & ~carry) | (result.error ? carry : 0));
             sim->WritePc(reinterpret_cast<const Instruction *>(pc + 4));
             log(result.error ? "data_memory_errno" : "data_memory_success", result.error ? result.value : number);
+            if (result.error) {
+                log(result.reason);
+                log("data_memory_request_number", number);
+                log("data_memory_request_length", arguments[1]);
+            }
             if (number == 197 && !result.error) log("data_reserved_bytes", data_memory.reserved_bytes());
             if (number == 74 && !result.error) log("data_accessible_bytes", data_memory.accessible_bytes());
             continue;

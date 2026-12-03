@@ -49,7 +49,26 @@ int main() {
     writable={large,UINT64_C(8)<<30,0,0,0,0};check(!m.call(74,writable.data()).error && m.accessible_bytes()==0,"release accessible accounting");
     check(!m.call(73,writable.data()).error,"large whole unmap");
     check(!m.reserved_bytes(),"reservation leak");
+    std::vector<uint64_t> parallel;
+    for (unsigned i=0;i<6;++i) {
+      auto reserve=m.call(197,a.data());check(!reserve.error,"concurrent sparse reserve");parallel.push_back(reserve.value);
+      std::array<uint64_t,6> one{reserve.value,page,3,0,0,0};
+      check(!m.call(74,one.data()).error,"concurrent page protection");
+      *reinterpret_cast<uint64_t *>(reserve.value)=i+17;
+    }
+    check(m.reserved_bytes()==(UINT64_C(48)<<30) && m.accessible_bytes()==6*page,"virtual/access accounting mixed");
+    for (unsigned i=0;i<parallel.size();++i) {
+      check(*reinterpret_cast<uint64_t *>(parallel[i])==i+17,"concurrent reservations alias");
+      std::array<uint64_t,6> drop{parallel[i],a[1],0,0,0,0};check(!m.call(73,drop.data()).error,"concurrent unmap");
+    }
+    parallel.clear();a[1]=page;
+    for(unsigned i=0;i<16;++i) {r=m.call(197,a.data());check(!r.error,"small reservation count");parallel.push_back(r.value);}
+    r=m.call(197,a.data());check(r.error && r.value==12 && std::strcmp(r.reason,"data_memory_reservation_limit")==0,"reservation count limit/reason");
+    for(auto address:parallel) {std::array<uint64_t,6> drop{address,page,0,0,0,0};check(!m.call(73,drop.data()).error,"small reservation release");}
+    check(m.reserved_bytes()==0 && m.accessible_bytes()==0,"concurrent accounting leak");
+    for (uint64_t flags : {UINT64_C(0x1012),UINT64_C(0x1802)}) {bad=a;bad[3]=flags;check(m.call(197,bad.data()).error,"FIXED/JIT flags accepted");}
     std::puts("PASS: data-only mmap/protect/unmap, zeroed bytes, permissions, overlaps, ownership, errno, limits and 8-GiB untouched reservation");
+    std::puts("PASS: six independent sparse reservations (48 GiB virtual, six accessible pages), no alias/leak, 16-map cap and truthful failure source");
     return 0;
  } catch(const std::exception &e) { std::fprintf(stderr,"FAIL: %s\n",e.what());return 1; }
 }

@@ -174,7 +174,8 @@ requires the whole reservation. Unsupported operations remain fail closed.
 The X0 result and Darwin carry/error convention are returned to the guest.
 
 Large PROT_NONE reservations consume address space separately from accessible
-pages. Limits are 16 GiB per reservation, 32 GiB reserved total, 16 reservations
+pages. Independent simulations can retain several sparse reservations at once.
+Limits are 16 GiB per reservation, 256 GiB reserved total, 16 reservations
 and 256 MiB of accessible data ranges in total. Overlapping permission changes
 use union accounting. These limits do not change the existing code-arena
 128-MiB/256-MiB limits or the instruction budget. The framework now imports
@@ -188,3 +189,8 @@ actual result/carry/NZV behavior. Unknown SVCs, executable permissions and code
 arena protection remain negative tests. The full native ARM64 build is required
 for this core change. Host tests and compilation do not establish device or
 game compatibility; those require a separate local-device regression.
+
+Concurrent-reservation tests keep six independent 8-GiB regions, touch only six
+pages, verify distinct data and clean up every region. Accessible-page and
+reservation-count caps remain enforced. Failure journals distinguish the
+runtime reservation/access limits from actual native mmap/protect/unmap errors.
