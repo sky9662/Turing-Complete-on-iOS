@@ -32,7 +32,9 @@ Layouts are independent of game saves, at Application Support/TCControls/layouts
 The versioned, bounded JSON store writes atomically and retains a valid previous
 configuration as .backup. An unreadable/newer file is preserved in read-only mode.
 Named layouts, labels, shapes, opacity, scale and pointer speed survive restart.
-No game saves, cloud credentials or network sync are handled by this framework.
+The separate steam/ adapter adds an optional native Steam Cloud panel. It has
+its own Keychain service, staging, backups and explicit direction choices;
+see steam/README.md for its development status and verification limits.
 
 Build on an Apple SDK host: `bash interpreter/controls/build.sh OUTPUT_DIRECTORY`.
 `interpreter/runtime/build_apple.sh` builds and links the complete runtime kit.

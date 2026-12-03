@@ -8,7 +8,7 @@ fw="$out/TCControls.framework"
 mkdir -p "$fw"
 xcrun --sdk iphoneos swiftc -target arm64-apple-ios17.0 -sdk "$sdk" -swift-version 5 -O \
     -emit-library -module-name TCControls -import-objc-header "$source_dir/TCControlsBridge.h" \
-    "$source_dir"/*.swift -Xlinker -undefined -Xlinker dynamic_lookup \
+    "$source_dir"/*.swift "$source_dir"/steam/*.swift -Xlinker -undefined -Xlinker dynamic_lookup \
     -Xlinker -install_name -Xlinker @rpath/TCControls.framework/TCControls -o "$fw/TCControls"
 cat > "$fw/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -17,16 +17,18 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>118</string>
+<key>CFBundleVersion</key><string>119</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
 PLIST
 cp "$source_dir/LICENSE" "$source_dir/LICENSE-BCD.md" "$source_dir/THIRD-PARTY-NOTICES.md" "$source_dir/README.md" "$fw/"
+cp "$source_dir/steam/LICENSE-EXCEPTION.md" "$fw/"
 xcrun lipo "$fw/TCControls" -verify_arch arm64
 xcrun vtool -show-build "$fw/TCControls" | grep -i 'platform IOS'
 xcrun nm -gUj "$fw/TCControls" | grep -Fx _TCInstallTouchControls
 xcrun nm -gUj "$fw/TCControls" | grep -Fx _TCTouchControlsTestAction
+xcrun nm -gUj "$fw/TCControls" | grep -Fx _TCApplyPendingCloudBeforeGame
 # Full corresponding source, including modifications and build recipes.
 git -C "$source_dir/../.." archive --format=tar.gz -o "$out/TCControls-source.tgz" HEAD
 # Host tests exercise the actual persistence and gesture/press rules, not a UI mock.
@@ -34,3 +36,5 @@ xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/BCDTouchCore.swift" "
 "$out/controls-test" "$out/controls-test-data"
 xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror "$source_dir/tests/input_state.c" -o "$out/input-state-test"
 "$out/input-state-test"
+xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/steam/TCCloudStore.swift" "$source_dir/tests/cloud/main.swift" -o "$out/cloud-store-test"
+"$out/cloud-store-test" "$out/cloud-test-data"

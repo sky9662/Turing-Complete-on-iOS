@@ -9,6 +9,12 @@
 #include "input_state.h"
 #include <math.h>
 
+extern void TCApplyPendingCloudBeforeGame(void);
+@interface TCCloudEarlyFiles : NSObject @end
+@implementation TCCloudEarlyFiles
++ (void)load { TCApplyPendingCloudBeforeGame(); }
+@end
+
 @interface NSEvent : NSObject
 + (CGPoint)mouseLocation;
 + (NSUInteger)modifierFlags;

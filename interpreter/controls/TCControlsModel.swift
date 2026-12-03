@@ -19,6 +19,7 @@ import Foundation
     @Published var editing = false
     @Published var menu = false
     @Published var help = false
+    @Published var cloud = false
     @Published var error: String?
     var keyboard: (() -> Void)?
     private var dragOrigins: [UUID: CGPoint] = [:]

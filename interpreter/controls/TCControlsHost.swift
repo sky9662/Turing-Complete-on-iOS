@@ -56,6 +56,7 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                             Text("One finger: move · tap: left click\nTwo fingers: scroll · tap: right click\nHold, then move: drag\nYou can also hold a mouse button while moving on the trackpad.")
                                 .font(BCDStyle.body(13)).foregroundStyle(BCDStyle.textSoft)
                             Button("Help & licences") { model.help = true }
+                            Button("Steam Cloud") { TCControlReset(); model.menu = false; model.cloud = true }
                             if let error = model.error { Text(error).foregroundStyle(BCDStyle.alert).font(BCDStyle.body(13)) }
                         }.foregroundStyle(BCDStyle.text).padding(18)
                     }.frame(width: min(400, screen.width - 24), height: min(600, screen.height - 110))
@@ -64,6 +65,7 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
             }.frame(width: screen.width, height: screen.height).transaction { $0.animation = nil }
         }.ignoresSafeArea().preferredColorScheme(.dark)
         .sheet(isPresented: $model.help) { TCControlsLegal() }
+        .sheet(isPresented: $model.cloud) { TCCloudView() }
     }
 }
 
@@ -82,7 +84,7 @@ private struct TCControlsLegal: View {
                     Text("Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games)")
                     Text("Based on BCD touch controls, adapted 2026-12-03 for this game. This is an independent build. Copyright 2026 thebcd69, sky9662 and contributors. GPL-3.0-only; BCD additional terms apply.")
                     Link("Corresponding source & build instructions", destination: URL(string: "https://github.com/sky9662/macos-on-ios-build/tree/main/interpreter/controls")!)
-                    ForEach(["LICENSE", "LICENSE-BCD.md", "THIRD-PARTY-NOTICES.md"], id: \.self) { name in
+                    ForEach(["LICENSE", "LICENSE-BCD.md", "LICENSE-EXCEPTION.md", "THIRD-PARTY-NOTICES.md"], id: \.self) { name in
                         DisclosureGroup(name) { Text(legal(name)).font(.system(size: 11, design: .monospaced)) }
                     }
                 }.padding()
@@ -163,7 +165,7 @@ private final class TCTouchpadView: UIView {
     deinit { NotificationCenter.default.removeObserver(self) }
     @objc private func resign() { TCControlReset(); model.persist() }
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        if model.editing || model.menu || model.help { return true }
+        if model.editing || model.menu || model.help || model.cloud { return true }
         let width = model.visible ? 290.0 : 150.0
         if CGRect(x: (bounds.width - width)/2, y: BCDTouchSafeArea.uiInsets().top + 8, width: width, height: 46).contains(point) { return true }
         guard model.visible else { return false }
@@ -239,6 +241,10 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
             guard !model.editing, model.items.indices.contains(index) else { return 0 }
             guard !model.items[index].action.isStick else { return 0 }
             BCDTouchRules.press(model.items[index].action, down: y >= 0.5).forEach(model.send)
+        case 18: TCControlReset(); model.menu = false; model.cloud = true
+        case 19: TCCloudModel.shared.beginQR()
+        case 20: TCCloudModel.shared.cancelSignIn()
+        case 21: TCCloudModel.shared.compare()
         default: return 0
         }
         return 1

@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: GPL-3.0-only
+// Copyright 2026 sky9662
+// Steam request field construction follows pinned BCD SteamOwnedLibrary.swift
+// (GPL-3.0-or-later; Madeira Converter Exception). The adapter and lifecycle
+// policy below are independently authored. See steam/README.md for provenance.
+import Foundation
+import SwiftUI
+import CryptoKit
+import UIKit
+
+struct TCCloudRow: Identifiable {
+    var id: String { path }
+    var path: String
+    var local: Data?
+    var remote: SteamCloudFile?
+    var same: Bool {
+        guard let local, let remote else { return false }
+        return Data(Insecure.SHA1.hash(data: local)) == remote.sha
+    }
+    var description: String { same ? "Identical" : local == nil ? "Only in Steam Cloud" : remote == nil ? "Only on this iPad" : "Different — choose which copy to keep" }
+}
+
+@MainActor final class TCCloudModel: ObservableObject {
+    static let shared = TCCloudModel()
+    static let appID: UInt32 = 1444480
+    static var support: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].resolvingSymlinksInPath() }
+    static var game: URL { support.appendingPathComponent("Turing Complete", isDirectory: true) }
+    static var store: URL { support.appendingPathComponent("TCCloud", isDirectory: true) }
+    @Published var message = "Sign in to compare this iPad's progress with Steam Cloud."
+    @Published var account: String? = TCSteamTokens.load()?.account
+    @Published var qrImage: UIImage?
+    @Published var qrLink: URL?
+    @Published var busy = false
+    @Published var rows: [TCCloudRow] = []
+    @Published var roots: [String] = []
+    @Published var selectedRoot: String = "" { didSet { if !busy { rows = []; audited = nil } } }
+    @Published var pending = FileManager.default.fileExists(atPath: TCCloudModel.store.appendingPathComponent("pending.json").path)
+    private let session = SteamSession()
+    private let qr = SteamQRAuth()
+    private var signInTask: Task<Void, Never>?
+    private var audited: SteamCloudListing?
+
+    func beginQR() {
+        guard !busy else { return }
+        busy = true; message = "Approve this sign-in in your Steam app."
+        qr.onNewChallenge = { [weak self] image, link in self?.qrImage = image; self?.qrLink = URL(string: link) }
+        signInTask = Task {
+            defer { busy = false; qrImage = nil; qrLink = nil; signInTask = nil }
+            do {
+                qrImage = try await qr.beginQRAuth()
+                if case .showingQR(_, let link) = qr.authState { qrLink = URL(string: link) }
+                let token = try await qr.pollForConfirmation()
+                try Task.checkCancellation()
+                await session.disconnectGracefully()
+                // A new account never inherits an earlier account's queued
+                // download. The staged bytes and record remain in local history.
+                try cancelPending()
+                try TCSteamTokens(account: token.accountName, refresh: token.refreshToken, access: token.accessToken).save()
+                account = token.accountName; rows = []; audited = nil
+                message = "Signed in. Compare saves before choosing a sync direction."
+            } catch is CancellationError { message = "Sign-in cancelled. Your saves are unchanged." }
+            catch { message = friendly(error) }
+        }
+    }
+    func cancelSignIn() { signInTask?.cancel() }
+    func signOut() {
+        guard !busy else { return }
+        Task {
+            busy = true; defer { busy = false }
+            do { try cancelPending(); await session.disconnectGracefully(); TCSteamTokens.clear(); account = nil; rows = []; audited = nil; roots = []; message = "Signed out. Local progress and backups are preserved." }
+            catch { message = friendly(error) }
+        }
+    }
+    func cancelPending() throws {
+        let url = Self.store.appendingPathComponent("pending.json")
+        if FileManager.default.fileExists(atPath: url.path) {
+            _ = try TCCloudStore.bounded(url)
+            try FileManager.default.moveItem(at: url, to: Self.store.appendingPathComponent("cancelled-" + UUID().uuidString + ".json"))
+        }
+        pending = false
+    }
+    private func call(_ method: SteamServiceMethod, _ encoder: ProtobufEncoder) async throws -> Data {
+        let reply = try await session.callServiceMethodWithResult(method: method, body: encoder.data, timeout: 30)
+        guard reply.eresult == 1 else { throw TCCloudError.invalid("Steam declined this cloud request (code \(reply.eresult)). Your local saves are unchanged.") }
+        return reply.body
+    }
+    private func listing() async throws -> SteamCloudListing {
+        try await session.ensureConnected()
+        guard session.connectionState == .authenticated, session.steamID != 0 else { throw TCCloudError.invalid("Sign in to Steam first.") }
+        var request = ProtobufEncoder(); request.writeUInt32(fieldNumber: 1, value: Self.appID); request.writeUInt64(fieldNumber: 2, value: 0)
+        let result = try SteamCloudListing.parse(try await call(.cloudGetAppFileChangelist, request))
+        guard result.files.count <= TCCloudStore.maxFiles else { throw TCCloudError.invalid("This cloud save has too many files for this version.") }
+        var names = Set<String>(), bytes: UInt64 = 0
+        for file in result.files where file.persistState == 0 {
+            guard file.sha.count == 20, file.size <= UInt64(TCCloudStore.maxFile), file.path.utf8.count <= 1024,
+                  names.insert(file.path.precomposedStringWithCanonicalMapping.lowercased()).inserted else { throw TCCloudError.invalid("Steam returned an invalid or duplicate cloud file.") }
+            bytes += file.size
+        }
+        guard bytes <= UInt64(TCCloudStore.maxTotal) else { throw TCCloudError.invalid("The cloud saves exceed this version's size limit.") }
+        return result
+    }
+    private func stableLocal() async throws -> TCCloudSnapshot {
+        let first = try TCCloudStore.capture(Self.game)
+        try await Task.sleep(nanoseconds: 400_000_000)
+        guard try TCCloudStore.capture(Self.game) == first else { throw TCCloudError.invalid("The game is still writing progress. Wait a moment, then compare again.") }
+        return first
+    }
+    private func signature(_ listing: SteamCloudListing) -> [String] {
+        listing.files.map { "\($0.path)|\($0.persistState)|\($0.size)|\(TCCloudSnapshot.hash($0.sha))" }.sorted()
+    }
+    private func current(_ previous: SteamCloudListing) async throws {
+        let fresh = try await listing()
+        guard fresh.changeNumber == previous.changeNumber, signature(fresh) == signature(previous) else { throw TCCloudError.invalid("Steam Cloud changed on another device. Compare again before syncing.") }
+    }
+    private func mapped(_ listing: SteamCloudListing, _ local: TCCloudSnapshot, root: String) throws -> [TCCloudRow] {
+        var found: [String: SteamCloudFile] = [:]
+        for file in listing.files where file.persistState == 0 {
+            guard let path = TCCloudStore.localPath(file.path), String(file.path.dropLast(path.count)) == root else { continue }
+            guard found[path] == nil else { throw TCCloudError.invalid("Several cloud files map to the same save. Choose one cloud folder first.") }
+            found[path] = file
+        }
+        return Set(found.keys).union(local.files.keys).sorted().map { TCCloudRow(path: $0, local: local.files[$0], remote: found[$0]) }
+    }
+    func compare() {
+        guard !busy, account != nil else { return }
+        busy = true; rows = []; message = "Comparing saves…"
+        Task {
+            defer { busy = false }
+            do {
+                let remote = try await listing(), local = try await stableLocal()
+                let choices = Set(remote.files.filter { $0.persistState == 0 }.compactMap { file -> String? in
+                    guard let path = TCCloudStore.localPath(file.path) else { return nil }; return String(file.path.dropLast(path.count))
+                }).sorted()
+                roots = choices
+                if choices.count == 1 { selectedRoot = choices[0] }
+                guard choices.contains(selectedRoot) else { audited = nil; message = choices.isEmpty ? "No supported cloud save folder was found. First sync this game with Steam on your computer; no save names will be guessed." : "This game has cloud saves for several platforms. Choose one folder and compare again."; return }
+                rows = try mapped(remote, local, root: selectedRoot); audited = remote
+                let different = rows.filter { !$0.same }.count
+                message = different == 0 ? "The selected progress files match Steam Cloud." : "\(different) files differ. Choose which copy to use. Both sides are backed up before replacement."
+                if pending { message += " A downloaded update is waiting for the next full app launch." }
+            } catch { audited = nil; message = friendly(error) }
+            await session.disconnectGracefully()
+        }
+    }
+    private func fetch(_ file: SteamCloudFile) async throws -> Data {
+        var request = ProtobufEncoder(); request.writeUInt32(fieldNumber: 1, value: Self.appID); request.writeString(fieldNumber: 2, value: file.path)
+        let info = try SteamCloudDownloadInfo.parse(try await call(.cloudClientFileDownload, request))
+        return try await SteamCloudTransfer.fetch(info, expectedSHA: file.sha)
+    }
+    func download() {
+        guard !busy, let previous = audited else { return }
+        busy = true; message = "Downloading and checking Steam Cloud saves…"
+        Task {
+            defer { busy = false }
+            do {
+                try await current(previous)
+                let local = try await stableLocal()
+                let records = try mapped(previous, local, root: selectedRoot)
+                var incoming: [String: Data] = [:]
+                for row in records where !row.same { if let remote = row.remote { incoming[row.path] = try await fetch(remote) } }
+                guard !incoming.isEmpty else { message = "No cloud files need downloading."; await session.disconnectGracefully(); return }
+                try await current(previous)
+                guard try TCCloudStore.capture(Self.game) == local else { throw TCCloudError.invalid("Local progress changed during the download. The cloud and local saves are preserved; compare again.") }
+                try cancelPending()
+                try TCCloudStore.stage(incoming, expected: local, account: String(session.steamID), store: Self.store)
+                pending = true; rows = []; audited = nil
+                message = "Download verified and prepared. Fully close and reopen the game to apply it. If local progress changes first, the update will be held for another comparison."
+            } catch { message = friendly(error) }
+            await session.disconnectGracefully()
+        }
+    }
+    private func completeBatch(_ id: UInt64, success: Bool) async throws {
+        var request = ProtobufEncoder(); request.writeUInt32(fieldNumber: 1, value: Self.appID)
+        request.writeUInt64(fieldNumber: 2, value: id); request.writeUInt32(fieldNumber: 3, value: success ? 1 : 2)
+        _ = try await call(.cloudCompleteAppUploadBatch, request)
+    }
+    func upload() {
+        guard !busy, !pending, let previous = audited else { return }
+        busy = true; message = "Backing up both copies before upload…"
+        Task {
+            defer { busy = false }
+            var batchID: UInt64 = 0
+            do {
+                try await current(previous)
+                let local = try await stableLocal(), records = try mapped(previous, local, root: selectedRoot)
+                let wanted = records.filter { !$0.same && $0.local != nil }
+                guard !wanted.isEmpty else { message = "No local files need uploading."; await session.disconnectGracefully(); return }
+                let backup = Self.store.appendingPathComponent("upload-backup-" + UUID().uuidString)
+                try TCCloudStore.writeFiles(local.files, root: backup.appendingPathComponent("device"))
+                var oldCloud: [String: Data] = [:]
+                for row in wanted { if let remote = row.remote { oldCloud[row.path] = try await fetch(remote) } }
+                if !oldCloud.isEmpty { try TCCloudStore.writeFiles(oldCloud, root: backup.appendingPathComponent("cloud")) }
+                try await current(previous)
+                guard try TCCloudStore.capture(Self.game) == local else { throw TCCloudError.invalid("Local progress changed before upload. The backups are preserved; compare again.") }
+                var begin = ProtobufEncoder(); begin.writeUInt32(fieldNumber: 1, value: Self.appID); begin.writeString(fieldNumber: 2, value: SteamDevice.name)
+                for row in wanted { begin.writeString(fieldNumber: 3, value: row.remote?.path ?? selectedRoot + row.path) }
+                begin.writeUInt64(fieldNumber: 5, value: try clientID())
+                var batch = ProtobufDecoder(try await call(.cloudBeginAppUploadBatch, begin))
+                while let tag = try batch.readTag() { if tag.fieldNumber == 1, tag.wireType == .varint { batchID = try batch.readVarint() } else { try batch.skip(wireType: tag.wireType) } }
+                guard batchID != 0 else { throw TCCloudError.invalid("Steam did not open an upload batch.") }
+                for row in wanted {
+                    guard let bytes = row.local else { continue }
+                    let sha = Data(Insecure.SHA1.hash(data: bytes)), path = row.remote?.path ?? selectedRoot + row.path
+                    var request = ProtobufEncoder(); request.writeUInt32(fieldNumber: 1, value: Self.appID)
+                    request.writeUInt32(fieldNumber: 2, value: UInt32(bytes.count)); request.writeUInt32(fieldNumber: 3, value: UInt32(bytes.count))
+                    request.writeBytes(fieldNumber: 4, value: sha); request.writeUInt64(fieldNumber: 5, value: UInt64(Date().timeIntervalSince1970))
+                    request.writeString(fieldNumber: 6, value: path); request.writeUInt32(fieldNumber: 7, value: 0xffff_ffff)
+                    request.writeUInt32(fieldNumber: 9, value: session.cellID); request.writeUInt64(fieldNumber: 13, value: batchID)
+                    let answer = try SteamCloudUploadBlock.parse(try await call(.cloudClientBeginFileUpload, request))
+                    guard !answer.encrypt, !answer.blocks.isEmpty || bytes.isEmpty else { throw TCCloudError.invalid("Steam requested an unsupported upload format.") }
+                    var sent = false
+                    do { _ = try await SteamCloudTransfer.send(bytes, blocks: answer.blocks); sent = true } catch { sent = false }
+                    var commit = ProtobufEncoder(); commit.writeBool(fieldNumber: 1, value: sent); commit.writeUInt32(fieldNumber: 2, value: Self.appID)
+                    commit.writeBytes(fieldNumber: 3, value: sha); commit.writeString(fieldNumber: 4, value: path)
+                    var reply = ProtobufDecoder(try await call(.cloudClientCommitFileUpload, commit)); var accepted = false
+                    while let tag = try reply.readTag() { if tag.fieldNumber == 1, tag.wireType == .varint { accepted = try reply.readVarint() != 0 } else { try reply.skip(wireType: tag.wireType) } }
+                    guard sent, accepted else { throw TCCloudError.invalid("Steam did not accept every save file. Local progress and both backups are preserved; compare again.") }
+                }
+                try await completeBatch(batchID, success: true); batchID = 0
+                let final = try await listing()
+                guard wanted.allSatisfy({ row in final.files.contains { $0.persistState == 0 && $0.path == (row.remote?.path ?? selectedRoot + row.path) && $0.sha == Data(Insecure.SHA1.hash(data: row.local!)) } }) else { throw TCCloudError.invalid("Steam has not confirmed the uploaded hashes. Compare again; both backups are preserved.") }
+                rows = []; audited = nil; message = "Upload confirmed by Steam Cloud. The saved checkpoint and previous cloud copies are kept in local backups."
+            } catch {
+                if batchID != 0 { try? await completeBatch(batchID, success: false) }
+                rows = []; audited = nil; message = friendly(error)
+            }
+            await session.disconnectGracefully()
+        }
+    }
+    private func clientID() throws -> UInt64 {
+        let url = Self.store.appendingPathComponent("client-id")
+        if FileManager.default.fileExists(atPath: url.path) {
+            let raw = try TCCloudStore.bounded(url)
+            guard let text = String(data: raw, encoding: .utf8), let id = UInt64(text), id != 0 else { throw TCCloudError.invalid("The local cloud client record is unreadable; it is preserved.") }
+            return id
+        }
+        let id = UInt64.random(in: 1...UInt64(Int64.max)); try FileManager.default.createDirectory(at: Self.store, withIntermediateDirectories: true)
+        try String(id).write(to: url, atomically: true, encoding: .utf8); return id
+    }
+    private func friendly(_ error: Error) -> String {
+        if let e = error as? TCCloudError { return e.localizedDescription }
+        if let e = error as? SteamFileError { return e.localizedDescription }
+        if let e = error as? SteamError { return e.localizedDescription }
+        if error is URLError { return "Steam could not be reached securely. Your saves are unchanged. Try again when connected." }
+        return "The operation could not finish. Local saves and backups were preserved. Compare again before retrying."
+    }
+}
+
+struct TCCloudView: View {
+    @ObservedObject var model = TCCloudModel.shared
+    @Environment(\.dismiss) var dismiss
+    @State private var choice: Bool?
+    @State private var confirm = false
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("Steam Cloud · Turing Complete") {
+                    Text(model.message)
+                    if model.busy { ProgressView() }
+                    if let account = model.account { Text("Signed in as \(account)") }
+                    else if !model.busy { Button("Sign in with Steam QR") { model.beginQR() } }
+                    if let image = model.qrImage {
+                        Image(uiImage: image).interpolation(.none).resizable().scaledToFit().frame(maxWidth: 260).padding(12).background(.white)
+                        Text("Scan with the Steam mobile app and approve the sign-in.")
+                        if let link = model.qrLink, link.scheme == "https", link.host == "s.team" { Link("Open in Steam", destination: link) }
+                        Button("Cancel sign-in") { model.cancelSignIn() }
+                    }
+                }
+                if model.account != nil {
+                    Section("Progress saves") {
+                        if model.roots.count > 1 {
+                            Picker("Cloud folder", selection: $model.selectedRoot) {
+                                Text("Choose a folder").tag("")
+                                ForEach(model.roots, id: \.self) { Text($0.isEmpty ? "Steam save folder" : $0).tag($0) }
+                            }.disabled(model.busy)
+                        }
+                        Button("Compare saves") { model.compare() }.disabled(model.busy)
+                        ForEach(model.rows) { row in VStack(alignment: .leading) { Text(row.path); Text(row.description).font(.caption).foregroundStyle(.secondary) } }
+                        if model.rows.contains(where: { !$0.same && $0.remote != nil }) { Button("Use Steam Cloud saves on this iPad") { choice = true; confirm = true }.disabled(model.busy) }
+                        if model.rows.contains(where: { !$0.same && $0.local != nil }) { Button("Send this iPad's saves to Steam Cloud") { choice = false; confirm = true }.disabled(model.busy || model.pending) }
+                        if model.pending { Text("A verified download is waiting for the next full app launch."); Button("Keep current progress; cancel pending download") { do { try model.cancelPending() } catch { model.message = "The pending record could not be changed. All copies are preserved." } }.disabled(model.busy) }
+                    }
+                    Section { Button("Sign out") { model.signOut() }.disabled(model.busy) }
+                }
+                Section { Text("Only level progress and circuit saves are synced. Settings and touch layouts stay on this iPad. Missing files are kept on both sides. Steam Cloud may replace an older save; compare before switching devices. Downloads apply at the next full app launch after a local backup and another progress check.").font(.footnote) }
+            }.navigationTitle("Steam Cloud").toolbar { Button("Done") { dismiss() }.disabled(model.busy) }
+            .interactiveDismissDisabled(model.busy)
+            .confirmationDialog(choice == true ? "Use Steam Cloud progress?" : "Replace Steam Cloud with this iPad's checkpoint?", isPresented: $confirm, titleVisibility: .visible) {
+                Button(choice == true ? "Download and prepare for next launch" : "Back up and upload iPad checkpoint") { if choice == true { model.download() } else { model.upload() } }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text(choice == true ? "Current progress is backed up before applying the download. Local-only saves are kept." : "Existing cloud files will be backed up locally before replacement. Steam-only files are kept.") }
+        }.preferredColorScheme(.dark)
+    }
+}
