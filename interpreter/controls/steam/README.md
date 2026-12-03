@@ -3,10 +3,20 @@
 This source is under development. Compiling it and testing the local file
 transactions do not establish a real Steam login or a successful cloud sync.
 
-The fixed game is Turing Complete, AppID 1444480. QR sign-in uses Valve's normal
+The credential adapter preserves the pinned upstream RSA and Steam Guard flow.
+It adds bounded polling intervals/replies, cancellation checks, explicit rejection
+of unsupported verification methods and an injectable offline transport. Tests
+use an ephemeral RSA key to decrypt the request, check Valve's protobuf field
+numbers, retry a rejected Guard code and exercise approval-only, cancellation
+and reset. These fixtures use no real account, network or Keychain writes;
+they do not establish successful real account/password authentication.
+
+The fixed game is Turing Complete, AppID 1444480. Account/password with Steam
+Guard is the default sign-in; QR remains optional. Both use Valve's normal
 IAuthenticationService HTTPS flow and Steam mobile approval. Cloud operations
 use the authenticated CM WebSocket/unified-service protocol. The game binary's
-Steam initialization and its security/licence checks are unchanged. No password,
+Steam initialization and its security/licence checks are unchanged. Passwords
+are RSA-encrypted with Steam's public key and are never saved or logged. No
 existing Steam installation, other app's credentials, DRM, Wine, game downloads,
 private-key signing, or platform security workarounds are involved.
 
@@ -16,7 +26,7 @@ Protocol/transport sources are pinned to thebcd69/bcd-games
 - app/Madeira/SwiftSteam/Core/{CMServerList,LicenseListBox,SteamCMSession,
   SteamConnection,SteamError,SteamMessageCodec,SteamProtocol,SteamSession}.swift
 - app/Madeira/SwiftSteam/Proto/SteamProtoMessages.swift
-- app/Madeira/SwiftSteam/Auth/{SteamAuthAPI,SteamQRAuth}.swift
+- app/Madeira/SwiftSteam/Auth/{SteamAuthAPI,SteamQRAuth,SteamCredentialAuth}.swift
 - app/Madeira/SteamCloud.swift: only listing/download/upload transport, excluding
   Wine folders, remote-cache rewriting, audit state and direct save placement.
 

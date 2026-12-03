@@ -26,7 +26,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>130</string>
+<key>CFBundleVersion</key><string>131</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -55,3 +55,5 @@ for file in "$source_dir"/steam/*.swift; do
 done
 xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "$source_dir/tests/cloud_transport/main.swift" -o "$out/cloud-transport-test"
 "$out/cloud-transport-test"
+xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "$source_dir/tests/auth/main.swift" -o "$out/steam-auth-test"
+"$out/steam-auth-test"

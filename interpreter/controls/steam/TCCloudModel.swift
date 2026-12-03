@@ -31,13 +31,18 @@ struct TCCloudRow: Identifiable {
     @Published var qrImage: UIImage?
     @Published var qrLink: URL?
     @Published var busy = false
+    @Published var authenticating = false
+    @Published var guardPrompt: SteamGuardPrompt?
+    @Published var guardSubmitting = false
     @Published var rows: [TCCloudRow] = []
     @Published var roots: [String] = []
     @Published var selectedRoot: String = "" { didSet { if !busy { rows = []; audited = nil } } }
     @Published var pending = FileManager.default.fileExists(atPath: TCCloudModel.store.appendingPathComponent("pending.json").path)
     private let session = SteamSession()
     private let qr = SteamQRAuth()
+    private let credentials = SteamCredentialAuth()
     private var signInTask: Task<Void, Never>?
+    private var guardTask: Task<Void, Never>?
     private var audited: SteamCloudListing?
 
     init() {
@@ -49,11 +54,11 @@ struct TCCloudRow: Identifiable {
     }
 
     func beginQR() {
-        guard !busy else { return }
-        busy = true; message = "Approve this sign-in in your Steam app."
+        guard !busy, account == nil else { return }
+        busy = true; authenticating = true; message = "Approve this sign-in in your Steam app."
         qr.onNewChallenge = { [weak self] image, link in self?.qrImage = image; self?.qrLink = URL(string: link) }
         signInTask = Task {
-            defer { busy = false; qrImage = nil; qrLink = nil; signInTask = nil }
+            defer { busy = false; authenticating = false; qrImage = nil; qrLink = nil; signInTask = nil; qr.cancel() }
             do {
                 qrImage = try await qr.beginQRAuth()
                 if case .showingQR(_, let link) = qr.authState { qrLink = URL(string: link) }
@@ -70,7 +75,45 @@ struct TCCloudRow: Identifiable {
             catch { message = friendly(error) }
         }
     }
-    func cancelSignIn() { signInTask?.cancel() }
+    func beginPassword(username: String, password: String) {
+        guard !busy, account == nil else { return }
+        busy = true; authenticating = true; message = "Signing in securely with Steam…"
+        signInTask = Task {
+            defer {
+                guardTask?.cancel(); guardTask = nil; guardSubmitting = false
+                credentials.reset(); guardPrompt = nil
+                busy = false; authenticating = false; signInTask = nil
+            }
+            do {
+                guardPrompt = try await credentials.begin(username: username, password: password)
+                if let prompt = guardPrompt {
+                    message = prompt.codeType == nil ? "Approve this sign-in in Steam, then return here." : "Enter your Steam Guard code, or approve the sign-in in Steam if offered."
+                }
+                let token = try await credentials.pollForTokens()
+                try Task.checkCancellation()
+                await session.disconnectGracefully()
+                try Task.checkCancellation()
+                try cancelPending()
+                try TCSteamTokens(account: token.accountName, refresh: token.refreshToken, access: token.accessToken).save()
+                account = token.accountName; rows = []; audited = nil
+                message = "Signed in. Compare saves before choosing a sync direction."
+            } catch is CancellationError { message = "Sign-in cancelled. Your saves are unchanged." }
+            catch { message = friendly(error) }
+        }
+    }
+    func submitGuardCode(_ code: String) {
+        guard authenticating, let type = guardPrompt?.codeType, !guardSubmitting else { return }
+        guardSubmitting = true
+        guardTask = Task {
+            defer { guardSubmitting = false; guardTask = nil }
+            do {
+                try await credentials.submitSteamGuardCode(code, type: type)
+                if authenticating { message = "Steam Guard code sent. Waiting for Steam…" }
+            } catch is CancellationError {}
+            catch { if authenticating { message = friendly(error) } }
+        }
+    }
+    func cancelSignIn() { signInTask?.cancel(); guardTask?.cancel() }
     func signOut() {
         guard !busy else { return }
         Task {
@@ -283,6 +326,9 @@ struct TCCloudView: View {
     @Environment(\.dismiss) var dismiss
     @State private var choice: Bool?
     @State private var confirm = false
+    @State private var username = ""
+    @State private var password = ""
+    @State private var guardCode = ""
     var body: some View {
         NavigationStack {
             List {
@@ -290,13 +336,34 @@ struct TCCloudView: View {
                     Text(model.message)
                     if model.busy { ProgressView() }
                     if let account = model.account { Text("Signed in as \(account)") }
-                    else if !model.busy { Button("Sign in with Steam QR") { model.beginQR() } }
+                    else if !model.busy {
+                        TextField("Steam account name", text: $username)
+                            .textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        SecureField("Password", text: $password).textContentType(.password)
+                        Button("Sign in") {
+                            let entered = password; password = ""; guardCode = ""
+                            model.beginPassword(username: username, password: entered)
+                        }.disabled(username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || password.isEmpty)
+                        Text("Your password is sent only to Steam and is not saved. Steam Guard is supported on this device.").font(.footnote)
+                        Button("Use a QR code instead") { password = ""; model.beginQR() }
+                    }
+                    if let prompt = model.guardPrompt {
+                        if let type = prompt.codeType {
+                            Text(type == .email ? "Enter the code Steam emailed you." : "Enter the code from Steam Guard in your Steam app.")
+                            if !prompt.hint.isEmpty { Text(prompt.hint).font(.footnote) }
+                            TextField("Steam Guard code", text: $guardCode)
+                                .textContentType(.oneTimeCode).textInputAutocapitalization(.characters).autocorrectionDisabled()
+                            Button("Submit code") { let entered = guardCode; guardCode = ""; model.submitGuardCode(entered) }
+                                .disabled(guardCode.trimmingCharacters(in: .whitespacesAndNewlines).count != 5 || model.guardSubmitting)
+                        }
+                        if prompt.canApprove { Text("You can also approve the sign-in in your Steam app, then return here.").font(.footnote) }
+                    }
                     if let image = model.qrImage {
                         Image(uiImage: image).interpolation(.none).resizable().scaledToFit().frame(maxWidth: 260).padding(12).background(.white)
                         Text("Scan with the Steam mobile app and approve the sign-in.")
                         if let link = model.qrLink, link.scheme == "https", link.host == "s.team" { Link("Open in Steam", destination: link) }
-                        Button("Cancel sign-in") { model.cancelSignIn() }
                     }
+                    if model.authenticating { Button("Cancel sign-in") { password = ""; guardCode = ""; model.cancelSignIn() } }
                 }
                 if model.account != nil {
                     Section("Progress saves") {
@@ -322,5 +389,6 @@ struct TCCloudView: View {
                 Button("Cancel", role: .cancel) {}
             } message: { Text(choice == true ? "Current progress is backed up before applying the download. Local-only saves are kept." : "Existing cloud files will be backed up locally before replacement. Steam-only files are kept.") }
         }.preferredColorScheme(.dark)
+            .onDisappear { password = ""; guardCode = "" }
     }
 }
