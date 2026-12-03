@@ -35,7 +35,7 @@ cat > "$out/TCIRuntimeKit/CONTROLS-BUILD.txt" <<'NOTE'
 TCControls and TCEvents were compiled and their gesture/layout/event tests run on
 the current native macOS host. Their iOS binaries target ARM64, iOS 17 or later.
 TCI, HIToolboxShim, trampoline and conversion tools are byte-identical to the
-native-ARM64-verified baseline e4ff61b8f6aa7c111b8a7ae17ea2ea57db87ffef,
+native-ARM64-verified baseline 29811221421861ac9c6e9dc423fcaf855430456a,
 CI 46921828517. This lane does not assert a new native ARM64 interpreter run.
 TCControls-source.tgz contains the complete corresponding checkout and recipes.
 Only public source/frameworks are in this kit; no game, saves or credentials.

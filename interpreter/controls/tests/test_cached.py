@@ -7,10 +7,12 @@ class Baseline(unittest.TestCase):
         self.temp=tempfile.TemporaryDirectory();self.addCleanup(self.temp.cleanup)
         self.root=pathlib.Path(self.temp.name);self.archive=self.root/'base.zip';self.kit=self.root/'kit'
         with zipfile.ZipFile(self.archive,'w') as z:
-            for name,raw in {'TCI.framework/TCI':b'verified core','TCEvents.framework/TCEvents':b'old events'}.items():
+            for name,raw in {'TCI.framework/TCI':b'verified core','TCEvents.framework/TCEvents':b'old events',
+                             'TCControls.framework/TCControls':b'old controls','TCControls-source.tgz':b'old source'}.items():
                 z.writestr('TCIRuntimeKit/'+name,raw);self.write(name,raw)
         self.write('TCEvents.framework/TCEvents',b'new events')
         self.write('TCControls.framework/TCControls',b'new controls')
+        self.write('TCControls-source.tgz',b'new corresponding source')
     def write(self,name,raw):
         path=self.kit/name;path.parent.mkdir(parents=True,exist_ok=True);path.write_bytes(raw)
     def test_allowed_changes(self):verify(self.archive,self.kit)

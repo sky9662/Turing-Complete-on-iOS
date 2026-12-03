@@ -9,7 +9,8 @@ def verify(archive, directory):
     expected_changes={'TCEvents.framework/TCEvents','TCEvents.framework/Info.plist'}
     for name, raw in originals.items():
         assert name in actual, 'Missing baseline member: '+name
-        if name not in expected_changes: assert actual[name] == raw, 'Reused member changed: '+name
+        controls=name.startswith('TCControls.framework/') or name=='TCControls-source.tgz'
+        if name not in expected_changes and not controls: assert actual[name] == raw, 'Reused member changed: '+name
     for name in set(actual)-set(originals):
         assert name.startswith('TCControls.framework/') or name == 'TCControls-source.tgz', 'Unexpected member: '+name
     assert 'TCControls.framework/TCControls' in actual

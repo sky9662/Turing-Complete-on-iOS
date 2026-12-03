@@ -40,8 +40,10 @@
             space,kCGImageAlphaPremultipliedLast|kCGBitmapByteOrder32Big);
         CGColorSpaceRelease(space);
         if(!context)return;
-        // Storage is top-to-bottom RGBA, matching the shim's image provider.
-        CGContextScaleCTM(context,2,2);
+        // Quartz's bitmap context uses a lower-left origin. Flip it so the
+        // image provider and the (1,1) hotspot share the visible top-left tip.
+        CGContextTranslateCTM(context,0,64);
+        CGContextScaleCTM(context,2,-2);
         CGContextMoveToPoint(context,1,1);
         const CGPoint vertices[]={{1,25},{7,19},{12,30},{16,28},{11,18},{20,18}};
         for(unsigned i=0;i<sizeof(vertices)/sizeof(vertices[0]);i++)
