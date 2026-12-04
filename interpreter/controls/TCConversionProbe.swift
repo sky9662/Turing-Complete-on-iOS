@@ -8,9 +8,9 @@ private final class TCConversionAnchor: NSObject {}
 private enum TCConversionFailure: Error { case invalid, io, unsupported }
 
 
-private enum TCConversionJob {
+enum TCConversionJob {
     struct Image: Codable, Sendable { let name: String, source_sha256: String, output_sha256: String; let output_bytes: Int }
-    struct Result: Sendable { let source: String, output: String; let size: Int; let images: [Image] }
+    struct Result: Sendable { let source: String, output: String; let size: Int; let images: [Image]; let package: TCPhonePackage.Result? }
     static func hex(_ data: Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
     static func converted(_ input: Data, adapter: Data? = nil, name: String) throws -> Data {
         var pointer: UnsafeMutablePointer<UInt8>?, size = 0
@@ -93,7 +93,7 @@ private enum TCConversionJob {
         guard fstat(fd,&info) == 0, info.st_size == off_t(size) else { throw TCConversionFailure.io }
         return data
     }
-    static func run(support: URL, manifest: UInt64, adapter: Data) throws -> Result {
+    static func run(support: URL, manifest: UInt64, adapter: Data, documents: URL, bundle: URL, package: Bool) throws -> Result {
         let root = TCInstallOpenRoot(support.resolvingSymlinksInPath().path)
         guard root >= 0 else { throw TCConversionFailure.io }; defer { Darwin.close(root) }
         let name = "depot-1444482-\(manifest)"
@@ -132,7 +132,12 @@ private enum TCConversionJob {
             images.append(Image(name:image,source_sha256:hex(source),output_sha256:hex(output),output_bytes:output.count))
         }
         try write(JSONEncoder().encode(images),folder:folder,name:"images.json")
-        return Result(source:compileSource,output:compileOutput,size:compileSize,images:images)
+        let archive: TCPhonePackage.Result?
+        if package {
+            archive = try TCPhonePackage.run(payload:payload,conversion:folder,receipt:receipt,
+                macPrefix:prefix,images:images,documents:documents,bundle:bundle)
+        } else { archive = nil }
+        return Result(source:compileSource,output:compileOutput,size:compileSize,images:images,package:archive)
     }
 }
 
@@ -156,16 +161,22 @@ private enum TCConversionJob {
                 try? data.write(to:documents.appendingPathComponent("TCConversion-status.json"),options:.atomic)
             }
         }
+        let package = config["package_ipa"] as? Bool == true, bundle = Bundle.main.bundleURL
         status(["phase":"starting","success":false])
         task = Task {
             defer { task = nil }
             do {
-                let result = try await Task.detached { try TCConversionJob.run(support:support,manifest:manifest,adapter:adapter) }.value
-                status(["phase":"prepared","success":true,"source_sha256":result.source,
+                let result = try await Task.detached { try TCConversionJob.run(support:support,manifest:manifest,adapter:adapter,documents:documents,bundle:bundle,package:package) }.value
+                var fields: [String:Any] = ["phase":"prepared","success":true,"source_sha256":result.source,
                     "output_sha256":result.output,"output_bytes":result.size,"unsigned_data_only":true,
                     "ios_images":try JSONSerialization.jsonObject(with:JSONEncoder().encode(result.images)),
-                    "ios_metadata_conversion_complete":true,"dependency_resolution_verified":false,
-                    "ipa_packaged":false,"converted_app_playability_verified":false])
+                    "ios_metadata_conversion_complete":true,"dependency_resolution_verified":result.package != nil,
+                    "ipa_packaged":result.package != nil,"converted_app_playability_verified":false]
+                if let archive = result.package {
+                    fields["ipa_file"] = archive.file; fields["ipa_sha256"] = archive.sha256; fields["ipa_bytes"] = archive.bytes
+                    fields["resource_files"] = archive.resources; fields["resolved_libraries"] = archive.libraries; fields["checked_imports"] = archive.imports
+                }
+                status(fields)
             } catch {
                 status(["phase":"failed","success":false,"reason":"Selected staged source failed conversion or integrity checks. Working game and downloaded source are preserved."])
             }

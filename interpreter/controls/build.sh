@@ -30,7 +30,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>154</string>
+<key>CFBundleVersion</key><string>155</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -62,6 +62,9 @@ git -C "$source_dir/../.." archive --format=tar.gz -o "$out/TCControls-source.tg
 # Host tests exercise the actual persistence and gesture/press rules, not a UI mock.
 xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/BCDTouchCore.swift" "$source_dir/TCLayoutStore.swift" "$source_dir/TCLayoutLibrary.swift" "$source_dir/TCLayoutSyncStore.swift" "$source_dir/TCMachOInput.swift" "$source_dir/TCConversionPaths.swift" "$source_dir/TCTouchpadLogic.swift" "$source_dir/TCEditorGeometry.swift" "$source_dir/tests/main.swift" -o "$out/controls-test"
 "$out/controls-test" "$out/controls-test-data"
+xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/TCStoredZIP.swift" "$source_dir/tests/zip/main.swift" -o "$out/zip-test"
+"$out/zip-test" "$out/zip-test-data"
+python3 "$source_dir/tests/zip/verify.py" "$out/zip-test-data"
 bash "$source_dir/converter/build.sh" "$out/converter-host" macosx "$(uname -m)-apple-macos14.0"
 xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror "$source_dir/tests/input_state.c" -o "$out/input-state-test"
 "$out/input-state-test"

@@ -29,6 +29,11 @@ int TCRetagMachO(const uint8_t* input,size_t inputSize,
 // signed event adapter dependency. No instructions or load commands change.
 int TCRetargetAudio(const uint8_t* input,size_t inputSize,
                     uint8_t** output,size_t* outputSize);
+// Bounded JSON metadata for an iOS image. exportsOnly permits inspecting a
+// trusted bundled framework with legacy bindings; full reports require the
+// validated chained/nlist tables. Reads bytes only, including signed images.
+int TCMachOReport(const uint8_t* input,size_t inputSize,int exportsOnly,
+                 uint8_t** output,size_t* outputSize);
 #ifdef __cplusplus
 }
 #endif

@@ -68,3 +68,23 @@ The Symbol::library view can be ambiguous when the required legacy rename meets
 an existing dlsym symbol. The native execution fixture includes that collision;
 verification still requires exactly the expected on-disk imports and unchanged
 text, stubs and adapter instructions. Strict LIEF layout checks are retained.
+
+The optional phone package diagnostic adds a bounded JSON metadata report and
+checks imports against the four downloaded images, exports of nine immutable
+signed bundled SDK frameworks, and symbol queries on an explicit whitelist of
+normal built-in OS libraries. Downloaded native code is never dlopened. Missing
+libraries or strong imports stop packaging; native namespace ordinals and weak
+flags remain part of the on-disk report.
+
+When package_ipa is explicitly selected in the own-app conversion configuration,
+the phone streams a stored ZIP32 IPA to a new Documents filename. It uses one
+canonical Contents/Resources source tree, verifies each resource SHA-1 while
+writing, retains SDK/source/license files and executable modes, and includes no
+saves, download receipts, account data, profiles or _CodeSignature directories.
+SDK binaries are read from the installed signed bundle and the exported IPA
+still needs ordinary signing. The ZIP writer uses CRC32 and descriptors, rejects
+unsafe/duplicate names, enforces count/size limits, and refuses finalization after
+a failed read/write. Independent native and Python ZIP decoders verify its test
+archive. This diagnostic is not the clean download/bootstrap product UI and
+packaging success is not a claim that the newly generated app has been installed
+or played.

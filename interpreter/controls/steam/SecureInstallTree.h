@@ -8,6 +8,8 @@
 int TCInstallOpenRoot(const char *absolute_path);
 int TCInstallDirectory(int root,const char *relative,int create);
 int TCInstallFile(int root,const char *relative,uint64_t size);
+// Creates a new empty owned regular file, refusing every existing final entry.
+int TCInstallCreateFile(int root,const char *relative);
 // No create/truncate. Rejects links, special files, shared inodes and size above
 // maximum; returns the observed size through length on success.
 int TCInstallReadFile(int root,const char *relative,uint64_t maximum,uint64_t *length);

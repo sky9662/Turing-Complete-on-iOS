@@ -60,6 +60,7 @@ enum TCLayoutStore {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(doc)
+        guard data.count <= 1024 * 1024 else { throw Invalid.bounds }
         // Keep the previous known-valid configuration. Never replace an unreadable file.
         if FileManager.default.fileExists(atPath: url.path) {
             _ = try read(url)

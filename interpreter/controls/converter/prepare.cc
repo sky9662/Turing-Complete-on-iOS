@@ -113,6 +113,7 @@ static Imports imports(const Bytes& b,bool rename=false) {
     const auto pos=symoff+i*16,index=uint64_t(word(b,pos));const auto kind=b[pos+4];
     if((kind&0xe0) || !(kind&1) || (kind&0xe) || wide(b,pos+8) || index>=strsize)continue;
     const uint16_t desc=uint16_t(b[pos+6])|uint16_t(b[pos+7])<<8;
+    const auto ordinal=desc>>8;require(ordinal<=int(libs.size()) || ordinal==0xfe || ordinal==0xff);
     add(string(stroff+index,stroff+strsize),desc>>8,(desc&0x40)!=0,0);
   }
   const uint64_t offset=word(b,fix+8),size=word(b,fix+12);
@@ -395,5 +396,49 @@ extern "C" int TCRetargetAudio(const uint8_t* input,size_t inputSize,uint8_t** o
     const auto data=retargetAudio(Bytes(input,input+inputSize));
     auto* result=static_cast<uint8_t*>(std::malloc(data.size()));if(!result)return 2;
     std::memcpy(result,data.data(),data.size());*output=result;*outputSize=data.size();return 0;
+  }catch(const std::bad_alloc&) {return 2;}catch(...) {return 1;}
+}
+
+static std::string jsonString(const std::string& value) {
+  require(value.size()<=4096);std::string result="\"";const char* hex="0123456789abcdef";
+  for(unsigned char c:value) {
+    if(c=='"' || c=='\\') {result+='\\';result+=char(c);}
+    else if(c<32) {result+="\\u00";result+=hex[c>>4];result+=hex[c&15];}
+    else result+=char(c);
+  }
+  return result+'"';
+}
+extern "C" int TCMachOReport(const uint8_t* input,size_t inputSize,int exportsOnly,uint8_t** output,size_t* outputSize) {
+  if(output) *output=nullptr;
+  if(outputSize) *outputSize=0;
+  if(!output || !outputSize || !input || inputSize<32 || inputSize>128*1024*1024 || (exportsOnly!=0 && exportsOnly!=1))return 1;
+  try {
+    LIEF::logging::disable();const Bytes raw(input,input+inputSize);
+    const auto cs=TCRetagDetail::parseCommands(raw);size_t platforms=0;
+    std::vector<std::string> libraries;const std::set<uint32_t> loads={0xc,0x80000018,0x8000001f,0x20,0x80000023};
+    for(const auto& c:cs) {
+      if(c.kind==0x32) {require(c.bytes.size()>=24 && word(c.bytes,8)==2);platforms++;}
+      if(c.kind==0x21 || c.kind==0x2c)require(word(c.bytes,16)==0);
+      if(loads.count(c.kind)) {require(c.bytes.size()>=24);libraries.push_back(TCRetagDetail::stringAt(c.bytes,word(c.bytes,8)));}
+    }
+    require(platforms==1 && (word(raw,24)&0x80)!=0);
+    auto owner=M::Parser::parse(raw);require(owner && owner->size()==1 && M::check_layout(*owner));
+    const auto rows=exportsOnly ? Imports{} : imports(raw);
+    std::set<std::string> exports;
+    for(const auto& s:owner->at(0)->exported_symbols()) {require(s.has_export_info());exports.insert(s.name());}
+    require(rows.size()<=250000 && exports.size()<=250000);
+    std::string json="{\"schema\":1,\"dependencies\":[";bool first=true;
+    for(const auto& path:libraries) {if(!first)json+=',';first=false;json+=jsonString(path);}
+    json+="],\"exports\":[";first=true;
+    for(const auto& name:exports) {if(!first)json+=',';first=false;json+=jsonString(name);require(json.size()<=16*1024*1024);}
+    json+="],\"imports\":[";first=true;
+    for(const auto& [name,library,ordinal,weak,table]:rows) {
+      if(!first)json+=',';first=false;
+      json+="{\"name\":"+jsonString(name)+",\"library\":"+jsonString(library)+",\"ordinal\":"+std::to_string(ordinal)+
+        ",\"weak\":"+(weak ? "true" : "false")+",\"table\":"+std::to_string(table)+"}";
+      require(json.size()<=16*1024*1024);
+    }
+    json+="]}";auto* result=static_cast<uint8_t*>(std::malloc(json.size()));if(!result)return 2;
+    std::memcpy(result,json.data(),json.size());*output=result;*outputSize=json.size();return 0;
   }catch(const std::bad_alloc&) {return 2;}catch(...) {return 1;}
 }

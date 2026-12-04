@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Copyright 2026 sky9662. Independent fixtures only.
-import pathlib, struct, subprocess, sys, tempfile, unittest
+import json, pathlib, struct, subprocess, sys, tempfile, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'scripts'))
@@ -121,5 +121,17 @@ class Metadata(unittest.TestCase):
         self.invoke('audio',bytes(bad),valid=False)
         self.invoke('audio',raw[:600],valid=False)
         self.invoke('audio',raw.replace(b'TCEvents',b'XXEvents'),valid=False)
+
+    def test_metadata_report_matches_independent_file_parser(self):
+        raw=self.invoke('retag',SOURCE.read_bytes())
+        expected=inspect(raw);actual=json.loads(self.invoke('report',raw))
+        self.assertEqual(actual['schema'],1)
+        self.assertEqual(actual['dependencies'],expected['dependencies'])
+        self.assertEqual(actual['exports'],expected['exports'])
+        def key(row):return (row['name'],row['library'] or '',row['ordinal'],row['weak'],row.get('table',1 if row.get('source')=='chained' else 0))
+        self.assertEqual({key(x) for x in actual['imports']},{key(x) for x in expected['imports']})
+        exports=json.loads(self.invoke('exports',raw))
+        self.assertEqual(exports['exports'],actual['exports']);self.assertEqual(exports['imports'],[])
+        self.invoke('report',SOURCE.read_bytes(),valid=False)
 
 if __name__=='__main__':unittest.main()

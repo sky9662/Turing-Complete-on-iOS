@@ -11,8 +11,8 @@ using Bytes=std::vector<uint8_t>;
 static void check(bool ok) { if(!ok)std::abort(); }
 int main(int argc,char** argv) {
   check(argc==4 || argc==8);
-  const std::string mode=argv[1];check(mode=="audio" || mode=="retag");
-  check((mode=="audio")== (argc==4));
+  const std::string mode=argv[1];check(mode=="audio" || mode=="retag" || mode=="report" || mode=="exports");
+  check((mode!="retag")== (argc==4));
   const auto size=std::filesystem::file_size(argv[2]);check(size<=128*1024*1024);
   Bytes input(size);std::ifstream source(argv[2],std::ios::binary);
   source.read(reinterpret_cast<char*>(input.data()),input.size());check(bool(source));const auto original=input;
@@ -30,6 +30,7 @@ int main(int argc,char** argv) {
   auto optional=[](const char* s)->const char* {return std::string(s)=="-" ? nullptr : s;};
   auto call=[&](const uint8_t* bytes,size_t length,uint8_t** out,size_t* n) {
     if(mode=="audio")return TCRetargetAudio(bytes,length,out,n);
+    if(mode=="report" || mode=="exports")return TCMachOReport(bytes,length,mode=="exports",out,n);
     return TCRetagMachO(bytes,length,mappings.data(),mappings.size(),optional(argv[4]),optional(argv[5]),optional(argv[6]),out,n);
   };
   for(const auto n:{size_t(0),size_t(31),size_t(128*1024*1024+1)}) {

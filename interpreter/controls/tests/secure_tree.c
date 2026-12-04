@@ -26,6 +26,13 @@ int main(void) {
     file=TCInstallFile(root,"Game.app/Contents/file",3);char bytes[8]={0};
     assert(file>=0 && pread(file,bytes,3,0)==3 && !memcmp(bytes,"abc",3));close(file);
     uint64_t length=0;
+    assert(TCInstallCreateFile(root,"Game.app/Contents/file")<0);
+    int exclusive=TCInstallCreateFile(root,"exclusive.new");assert(exclusive>=0);
+    assert(write(exclusive,"keep",4)==4);close(exclusive);
+    assert(TCInstallCreateFile(root,"exclusive.new")<0);
+    exclusive=TCInstallReadFile(root,"exclusive.new",4,&length);
+    assert(exclusive>=0 && length==4 && read(exclusive,bytes,4)==4 && !memcmp(bytes,"keep",4));close(exclusive);
+    assert(unlinkat(root,"exclusive.new",0)==0);
     file=TCInstallReadFile(root,"Game.app/Contents/file",3,&length);
     assert(file>=0 && length==3 && read(file,bytes,3)==3 && !memcmp(bytes,"abc",3));close(file);
     assert(TCInstallReadFile(root,"Game.app/Contents/file",2,&length)<0 && length==0);
@@ -36,6 +43,7 @@ int main(void) {
     for(unsigned repeat=0;repeat<100;++repeat) {
         for(size_t i=0;i<sizeof(invalid)/sizeof(*invalid);++i) {
             assert(TCInstallFile(root,invalid[i],0)<0);
+            assert(TCInstallCreateFile(root,invalid[i])<0);
             assert(TCInstallDirectory(root,invalid[i],1)<0);
             assert(TCInstallReadFile(root,invalid[i],8,&length)<0 && length==0);
         }
@@ -46,10 +54,12 @@ int main(void) {
     assert(TCInstallReadFile(root,"fifo",8,&length)<0);
     assert(symlinkat(outside_name,root,"outside") == 0);
     assert(TCInstallFile(root,"outside/sentinel",0)<0);
+    assert(TCInstallCreateFile(root,"outside/sentinel")<0);
     assert(TCInstallReadFile(root,"outside/sentinel",8,&length)<0);
     assert(TCInstallDirectory(root,"outside",1)<0);
     char target[4096];snprintf(target,sizeof target,"%s/sentinel",outside_name);
     assert(symlinkat(target,root,"final-link")==0 && TCInstallFile(root,"final-link",0)<0);
+    assert(TCInstallCreateFile(root,"final-link")<0);
     assert(linkat(outside,"sentinel",root,"hard-link",0)==0 && TCInstallFile(root,"hard-link",0)<0);
     assert(TCInstallReadFile(root,"final-link",8,&length)<0 && TCInstallReadFile(root,"hard-link",8,&length)<0);
     sentinel=openat(outside,"sentinel",O_RDONLY);assert(sentinel>=0);

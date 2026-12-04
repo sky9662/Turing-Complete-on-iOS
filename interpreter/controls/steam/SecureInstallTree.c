@@ -78,6 +78,15 @@ int TCInstallFile(int root,const char *path,uint64_t size) {
     if(owned(fd,0)!=0 || ftruncate(fd,(off_t)size)!=0) { error=errno;close(fd);errno=error;return -1; }
     return fd;
 }
+int TCInstallCreateFile(int root,const char *path) {
+    char storage[4097],*leaf;int directory=parent(root,path,1,storage,&leaf);
+    if(directory<0)return -1;
+    int fd=openat(directory,leaf,O_RDWR|O_CREAT|O_EXCL|O_NOFOLLOW|O_CLOEXEC,0600);
+    int error=errno;close(directory);
+    if(fd<0) { errno=error;return -1; }
+    if(owned(fd,0)!=0) { error=errno;close(fd);errno=error;return -1; }
+    return fd;
+}
 int TCInstallIdentity(int fd,uint64_t *device,uint64_t *inode) {
     struct stat st;if(fstat(fd,&st)!=0)return -1;
     if(device)*device=(uint64_t)st.st_dev;if(inode)*inode=(uint64_t)st.st_ino;return 0;
