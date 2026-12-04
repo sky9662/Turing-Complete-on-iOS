@@ -373,13 +373,19 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
             // Read UIKit's real routing without creating a touch or injecting input.
             view.layoutIfNeeded()
             var probes: [String: Bool] = [:]
-            for (name, x, y) in [("center", 0.5, 0.4), ("right", 0.7, 0.55), ("left", 0.3, 0.3)] {
+            var gains:[String:Double]=[:]
+            let pad=tcPadRect(view.bounds.size,view.safeAreaInsets)
+            for (name, x, y) in [("center", 0.5, 0.4), ("right", 0.7, 0.55), ("left", 0.3, 0.3),
+                                  ("small_pad",Double(pad.midX/max(view.bounds.width,1)),Double(pad.midY/max(view.bounds.height,1)))] {
                 let point = CGPoint(x: view.bounds.width * x, y: view.bounds.height * y)
-                probes[name] = view.hitTest(point, with: nil) is TCTouchpadView
+                let target=view.hitTest(point,with:nil) as? TCTouchpadView
+                probes[name] = target != nil
+                if let target { gains[name]=target.acceleration }
             }
             let status: [String: Any] = ["full_screen": model.fullScreenTrackpad, "visible": model.visible,
                 "editing": model.editing, "menu": model.menu, "cloud": model.cloud, "trackpad_targets": probes,
                 "toolbar_visible": model.toolbarVisible,
+                "pointer_speed":model.sensitivity,"pointer_acceleration":model.acceleration,"trackpad_acceleration":gains,
                 "editor_grid": model.gridSnap, "editor_selected": model.selectedIDs.count,
                 "editor_items": model.items.map { ["id": $0.id.uuidString, "x": $0.x, "y": $0.y, "scale": $0.scale, "locked": $0.locked] as [String: Any] },
                 "three_finger_tap_registered": view.superview?.gestureRecognizers?.contains(where: {

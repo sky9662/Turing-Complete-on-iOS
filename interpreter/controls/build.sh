@@ -30,11 +30,13 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>162</string>
+<key>CFBundleVersion</key><string>163</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
 PLIST
+xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/TCAppIcons.swift" "$source_dir/icons/main.swift" -o "$out/icon-render"
+"$out/icon-render" "$fw/AppIcons"
 cp "$source_dir/LICENSE" "$source_dir/LICENSE-BCD.md" "$source_dir/THIRD-PARTY-NOTICES.md" "$source_dir/README.md" "$fw/"
 cp "$source_dir/steam/LICENSE-EXCEPTION.md" "$fw/"
 cmp "$source_dir/steam/LICENSE-Zstandard.txt" "$out/chunk-ios/dependency/zstd-1.6.0/LICENSE"

@@ -160,3 +160,12 @@ rebasing, cancellation and invalid or paused timestamps cannot carry an old gain
 into a new stroke. Existing v1 documents omit the optional setting and retain
 linear motion; invalid/non-finite settings are rejected before replacing a file.
 Saved control profiles and their iCloud library do not include local pointer gain.
+
+
+The original circuit-gate app icon is drawn from vector paths by
+`icons/main.swift` directly at each of twelve pixel sizes; no game artwork or
+platform font is used. The host build verifies opaque RGB PNG output. The phone
+packager reads only the fixed icon filenames from its signed bundled framework,
+checks PNG dimensions/format, copies them to the app resource root, and emits
+separate iPhone/iPad `CFBundleIcons` entries. Generated artifacts retain the
+complete renderer source. See Apple's [CFBundleIconFiles documentation](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleicons/cfbundleprimaryicon/cfbundleiconfiles).

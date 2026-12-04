@@ -60,6 +60,7 @@ enum TCPhonePackage {
             }
         }
         for name in TCConversionValidation.frameworks { try tree("Frameworks/\(name).framework",framework:name) }
+        for (name,url) in try TCAppIcons.rootFiles(bundle) { try add(url,relative:name) }
         try add(bundle.appendingPathComponent("UPSTREAM-LICENSE.txt"),relative:"UPSTREAM-LICENSE.txt")
         try add(bundle.appendingPathComponent("TCControls-source.tgz"),relative:"TCControls-source.tgz")
         if FileManager.default.fileExists(atPath:bundle.appendingPathComponent("ThirdParty").path) { try tree("ThirdParty") }
@@ -79,8 +80,8 @@ enum TCPhonePackage {
         let resources = receipt.entries.filter { $0.path.hasPrefix(resourcePrefix) && $0.flags & 0x40 == 0 }
         guard !resources.isEmpty, resources.count <= 20000,
               resources.allSatisfy({ $0.flags & 0x200 == 0 && $0.sha1.count == 20 && $0.size <= UInt64(UInt32.max) }) else { throw Invalid.resource }
-        let reserved: Set<String> = ["frameworks","info.plist","turing complete","upstream-license.txt","thirdparty",
-            "tccontrols-source.tgz","_codesignature","embedded.mobileprovision"]
+        let reserved: Set<String> = Set(["frameworks","info.plist","turing complete","upstream-license.txt","thirdparty",
+            "tccontrols-source.tgz","_codesignature","embedded.mobileprovision"]+TCAppIcons.files.keys.map{$0.lowercased()})
         for entry in resources {
             let relative = String(entry.path.dropFirst(resourcePrefix.count)), first = relative.split(separator:"/").first.map(String.init) ?? ""
             guard !first.isEmpty, !reserved.contains(first.lowercased()) else { throw Invalid.resource }
@@ -113,6 +114,7 @@ enum TCPhonePackage {
               info["UIApplicationSceneManifest"] != nil else { throw Invalid.source }
         info["CFBundleExecutable"] = "Turing Complete"; info["CFBundlePackageType"] = "APPL"
         info["LSRequiresIPhoneOS"] = true; info["UIFileSharingEnabled"] = true; info["LSSupportsOpeningDocumentsInPlace"] = true
+        TCAppIcons.configure(&info)
         let plist = try PropertyListSerialization.data(fromPropertyList:info,format:.xml,options:0)
         try zip.add(name:prefix+"Info.plist",data:plist)
         for name in TCConversionPaths.images {
