@@ -1,5 +1,10 @@
 # Local keyboard, mouse and touchpad controls
 
+The editable Mouse picker includes Left click, Right click and Middle click
+(M3). Middle supports press/release, dragging and tap-to-hold; shared bindings
+use reference counts and background/reset releases all three buttons. Existing
+layouts keep their keys and positions; M3 can be added/rebound like other keys.
+
 The play toolbar starts hidden. A three-finger single tap on the game reveals
 or hides it; ordinary one/two-finger input has no added recognition delay.
 Editor controls stay visible while editing. The editor's Grid switch enables

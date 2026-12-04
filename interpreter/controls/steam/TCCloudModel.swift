@@ -43,6 +43,7 @@ struct TCCloudRow: Identifiable {
     private let credentials = SteamCredentialAuth()
     private var signInTask: Task<Void, Never>?
     private var guardTask: Task<Void, Never>?
+    private var contentProbeTask: Task<Void,Never>?
     private var audited: SteamCloudListing?
 
     init() {
@@ -249,6 +250,63 @@ struct TCCloudRow: Identifiable {
               !busy, account != nil, audited != nil, roots.count == 1, roots[0] == selectedRoot else { return false }
         download(); return true
     }
+
+    // Explicitly opted-in, paired-USB development probe of this app's normal
+    // authenticated content path. Only a manifest and one bounded verified
+    // chunk are read into memory; no install tree or Cloud upload is performed.
+    func testContentDownload() -> Bool {
+        let environment=ProcessInfo.processInfo.environment
+        guard environment["TCI_LOCAL_CONTROL"] == "1",environment["TCI_CONTENT_PROBE"] == "1",
+              !busy,!authenticating,!pending,account != nil,contentProbeTask == nil else { return false }
+        let documents=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
+        let configURL=documents.appendingPathComponent("TCContent-selection.json")
+        let statusURL=documents.appendingPathComponent("TCContent-probe-status.json")
+        guard let bytes=try? TCCloudStore.bounded(configURL),bytes.count<=4096,
+              let config=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any],
+              (config["schema"] as? NSNumber)?.intValue == 1,
+              (config["depot_id"] as? NSNumber)?.uint64Value == 1444482,
+              let text=config["manifest_id"] as? String,text.utf8.count<=20,let gid=UInt64(text),gid>0,
+              let hostName=config["host"] as? String,let host=try? SteamContentHost(hostName),
+              let nonce=config["nonce"] as? String,UUID(uuidString:nonce) != nil else { return false }
+        func write(_ values:[String:Any]) {
+            var record=values;record["nonce"]=nonce
+            guard let bytes=try? JSONSerialization.data(withJSONObject:record,options:[.sortedKeys]),bytes.count<=8192 else { return }
+            try? bytes.write(to:statusURL,options:.atomic)
+        }
+        busy=true;write(["schema":1,"phase":"starting","success":false])
+        contentProbeTask=Task {
+            defer { busy=false;contentProbeTask=nil }
+            do {
+                let client=SteamContentDownload(session:session)
+                let selection=SteamDepotSelection(depotID:1444482,manifestID:gid)
+                let plan=try await client.manifest(selection,host:host)
+                let chunks=plan.manifest.files.flatMap(\.chunks)
+                write(["schema":1,"phase":"manifest_verified","success":false,"files":plan.manifest.files.count,"chunks":chunks.count])
+                guard let chunk=chunks.filter({ $0.uncompressedSize>=256 && $0.uncompressedSize<=2*1024*1024 }).min(by:{$0.uncompressedSize<$1.uncompressedSize}) else { throw SteamError.invalidMessage }
+                let raw=try await client.chunk(chunk,from:plan)
+                write(["schema":1,"phase":"chunk_verified","success":true,"files":plan.manifest.files.count,
+                    "chunks":chunks.count,"depot_id":selection.depotID,"manifest_id":String(gid),
+                    "first_chunk_bytes":raw.count,"first_chunk_sha1":chunk.shaHex])
+            } catch is CancellationError {
+                write(["schema":1,"phase":"cancelled","success":false])
+            } catch {
+                let reason:String
+                switch error {
+                case SteamError.contentHTTP(let code):reason="Content HTTP \(code)"
+                case SteamError.contentRefused(let code):reason="Content authorization refused (HTTP \(code))"
+                case SteamError.depotKeyNotFound:reason="Steam did not authorize this depot."
+                case SteamError.manifestFetchFailed:reason="Steam did not provide a compatible selected manifest."
+                case SteamError.decompressionFailed:reason="Content container decoding failed."
+                case SteamError.checksumMismatch:reason="Downloaded bytes failed integrity checks."
+                case SteamError.authenticationFailed:reason="Steam session/content authorization was declined."
+                default:reason="Content request failed; no install files were changed."
+                }
+                write(["schema":1,"phase":"failed","success":false,"reason":reason])
+            }
+        }
+        return true
+    }
+    func cancelContentProbe() { contentProbeTask?.cancel() }
     func upload() {
         guard !busy, !pending, let previous = audited else { return }
         busy = true; message = "Backing up both copies before upload…"

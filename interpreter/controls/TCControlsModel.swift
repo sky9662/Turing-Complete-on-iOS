@@ -82,6 +82,8 @@ import Foundation
             if flags & 4 != 0 { TCControlMouse(0, 0) }
             if flags & 8 != 0 { TCControlMouse(1, 1) }
             if flags & 16 != 0 { TCControlMouse(1, 0) }
+            if flags & 32 != 0 { TCControlMouse(2, 1) }
+            if flags & 64 != 0 { TCControlMouse(2, 0) }
         case .toggleKeyboard: keyboard?()
         }
     }

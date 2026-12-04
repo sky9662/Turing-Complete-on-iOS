@@ -465,6 +465,8 @@ struct BCDTouchFace: View {
         case .mouseLeft, .mouseRight:
             BCDMouseGlyph(right: action == .mouseRight, color: labelColor)
                 .frame(width: box * 0.34, height: box * 0.5)
+        case .mouseMiddle:
+            text("M3", box: box)
         case .keyboard:
             symbol("keyboard", 0.36)
         case .keyStick:

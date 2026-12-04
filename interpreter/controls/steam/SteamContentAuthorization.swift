@@ -88,6 +88,7 @@ struct SteamCDNAuthorization {
 final class SteamContentAuthorization {
     private let session: any SteamCMSession
     init(session: any SteamCMSession) { self.session=session }
+    func validate(_ depot:SteamAuthorizedDepot) throws { _ = try account(depot.accountID) }
     private func account(_ expected: UInt64? = nil) throws -> UInt64 {
         try Task.checkCancellation()
         guard session.steamID != 0, expected == nil || expected == session.steamID else {

@@ -23,7 +23,7 @@
 - (void)sendEvent:(NSEvent *)event;
 @end
 static id contentView;
-static NSUInteger originalDeliveries, rightDeliveries;
+static NSUInteger originalDeliveries, rightDeliveries, middleDeliveries;
 @implementation NSWindow
 - (CGRect)contentLayoutRect { return (CGRect){{0,0},{800,600}}; }
 - (CGPoint)convertPointFromScreen:(CGPoint)point { return point; }
@@ -67,12 +67,18 @@ static NSMutableString *insertedText;
 - (void)rightMouseDown:(NSEvent *)event;
 - (void)rightMouseUp:(NSEvent *)event;
 - (void)rightMouseDragged:(NSEvent *)event;
+- (void)otherMouseDown:(NSEvent *)event;
+- (void)otherMouseUp:(NSEvent *)event;
+- (void)otherMouseDragged:(NSEvent *)event;
 @end
 @implementation NSView
 - (id)hitTest:(CGPoint)point { (void)point;return self; }
 - (void)rightMouseDown:(NSEvent *)event { if(event.type==3 && event.buttonNumber==1)++rightDeliveries; }
 - (void)rightMouseUp:(NSEvent *)event { if(event.type==4 && event.buttonNumber==1)++rightDeliveries; }
 - (void)rightMouseDragged:(NSEvent *)event { if(event.type==7 && event.buttonNumber==1)++rightDeliveries; }
+- (void)otherMouseDown:(NSEvent *)event { if(event.type==25 && event.buttonNumber==2)++middleDeliveries; }
+- (void)otherMouseUp:(NSEvent *)event { if(event.type==26 && event.buttonNumber==2)++middleDeliveries; }
+- (void)otherMouseDragged:(NSEvent *)event { if(event.type==27 && event.buttonNumber==2)++middleDeliveries; }
 @end
 @interface UIApplication : NSObject
 @property BOOL idleTimerDisabled;
@@ -124,6 +130,14 @@ int main(int argc,char **argv) { @autoreleasepool {
         check([reply hasPrefix:[NSString stringWithFormat:@"%lu queued ",(unsigned long)i+1]]);
     }
     check(originalDeliveries==4 && rightDeliveries==3 && UIApplication.sharedApplication.idleTimerDisabled);
+    for(NSUInteger type=25;type<=27;++type) {
+        NSEvent *middle=[NSEvent new];middle.type=type;middle.buttonNumber=2;
+        [window sendEvent:middle];
+    }
+    check(middleDeliveries==3 && originalDeliveries==4);
+    void (*middleStats)(NSUInteger *,NSUInteger *,NSUInteger *)=dlsym(extension,"TCMiddleEventStats");
+    check(middleStats!=NULL);NSUInteger middleDown=0,middleUp=0,middleDrag=0;
+    middleStats(&middleDown,&middleUp,&middleDrag);check(middleDown==1 && middleUp==1 && middleDrag==1);
     NSEvent *physical=[NSEvent new];physical.type=5;physical.locationInWindow=(CGPoint){70,80};
     [app postEvent:physical atStart:NO];
     check([app nextEventMatchingMask:~0ULL untilDate:nil inMode:nil dequeue:YES]==physical);

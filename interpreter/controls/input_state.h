@@ -4,7 +4,7 @@
 #define TC_INPUT_STATE_H
 #include <stdint.h>
 #include <stddef.h>
-typedef struct { uint8_t keys[256], mouse[2]; } TCInputState;
+typedef struct { uint8_t keys[256], mouse[3]; } TCInputState;
 // Returns whether the shared native input needs an edge. Up on an input which
 // is not held is ignored; overlapping sources release only on the final up.
 static inline int tcInputChange(uint8_t *counts, size_t length, int index, int down) {

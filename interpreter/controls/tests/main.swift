@@ -145,4 +145,12 @@ let lockedMove = TCEditorGeometry.move([locked], selected: [locked.id], origins:
     anchor: locked.id, delta: CGSize(width: 50, height: 50), screen: CGSize(width: 1000, height: 1000), layoutScale: 1)
 check(lockedMove.items == [locked], "locked controls cannot move through geometry adapter")
 check(TCEditorGeometry.resize([editA, editB], selected: selectedGroup, average: .nan) == [editA, editB], "invalid size preserves layout")
+keys=[];press.rebind(.mouseMiddle);press.begin();press.lift();press.end()
+check(keys == [.mouse(BCDTouchEvent.middleDown),.mouse(BCDTouchEvent.middleUp)],"middle mouse latch releases normally")
+check(BCDTouchNames.title(.mouseMiddle) == "Middle click","middle mouse editor name")
+var middleItem=item;middleItem.action = .mouseMiddle
+let middleDoc=TCLayoutDocument(items:[middleItem],profiles:[],activeID:"builtin.turing",visible:true)
+try TCLayoutStore.validate(middleDoc)
+let middleRoundtrip=try JSONDecoder().decode(TCLayoutDocument.self,from:JSONEncoder().encode(middleDoc))
+check(middleRoundtrip == middleDoc,"middle mouse binding persists with size/label/latch")
 print("Controls: \(checks) gesture, press, layout and preservation checks PASS")

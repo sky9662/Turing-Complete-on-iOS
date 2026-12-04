@@ -184,12 +184,31 @@ extern void method_exchangeImplementations(TCMouseMethod, TCMouseMethod);
 - (void)rightMouseDown:(NSEvent *)event;
 - (void)rightMouseUp:(NSEvent *)event;
 - (void)rightMouseDragged:(NSEvent *)event;
+- (void)otherMouseDown:(NSEvent *)event;
+- (void)otherMouseUp:(NSEvent *)event;
+- (void)otherMouseDragged:(NSEvent *)event;
+- (BOOL)respondsToSelector:(SEL)selector;
 @end
 @interface NSWindow (TCRightMouseDispatch)
 - (void)tc_routeMouseEvent:(NSEvent *)event;
 @end
+static NSUInteger tcMiddleDownRoutes,tcMiddleUpRoutes,tcMiddleDragRoutes;
+void TCMiddleEventStats(NSUInteger *down,NSUInteger *up,NSUInteger *drag) {
+    if(down)*down=tcMiddleDownRoutes;if(up)*up=tcMiddleUpRoutes;if(drag)*drag=tcMiddleDragRoutes;
+}
 @implementation NSWindow (TCRightMouseDispatch)
 - (void)tc_routeMouseEvent:(NSEvent *)event {
+    if (event.type == 25 || event.type == 26 || event.type == 27) {
+        NSView *view=[self contentView];id target=[view hitTest:event.locationInWindow];
+        if (!target) target=view;
+        SEL action=event.type == 25 ? @selector(otherMouseDown:) : event.type == 26 ? @selector(otherMouseUp:) : @selector(otherMouseDragged:);
+        if ([target respondsToSelector:action]) {
+            if (event.type == 25) { ++tcMiddleDownRoutes;[target otherMouseDown:event]; }
+            else if (event.type == 26) { ++tcMiddleUpRoutes;[target otherMouseUp:event]; }
+            else { ++tcMiddleDragRoutes;[target otherMouseDragged:event]; }
+            return;
+        }
+    }
     if (event.type == 3 || event.type == 4 || event.type == 7) {
         NSView *view = [self contentView];
         id target = [view hitTest:event.locationInWindow];

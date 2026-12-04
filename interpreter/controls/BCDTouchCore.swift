@@ -27,6 +27,7 @@ enum BCDTouchAction: Hashable, Codable {
     case key(Int32)
     case mouseLeft
     case mouseRight
+    case mouseMiddle
     /// A stick that holds keys: W A S D, or the arrow keys.
     case keyStick(BCDKeyStick)
     /// Shows or hides the iOS keyboard.
@@ -318,6 +319,7 @@ enum BCDTouchEvent: Hashable {
 
     static let leftDown: UInt32 = 0x0002, leftUp: UInt32 = 0x0004
     static let rightDown: UInt32 = 0x0008, rightUp: UInt32 = 0x0010
+    static let middleDown: UInt32 = 0x0020, middleUp: UInt32 = 0x0040
 }
 
 enum BCDTouchRules {
@@ -329,6 +331,7 @@ enum BCDTouchRules {
         case .key(let vk): return [.key(vk, down: down)]
         case .mouseLeft: return [.mouse(down ? BCDTouchEvent.leftDown : BCDTouchEvent.leftUp)]
         case .mouseRight: return [.mouse(down ? BCDTouchEvent.rightDown : BCDTouchEvent.rightUp)]
+        case .mouseMiddle: return [.mouse(down ? BCDTouchEvent.middleDown : BCDTouchEvent.middleUp)]
         case .keyboard: return down ? [.toggleKeyboard] : []
         case .none, .keyStick, .pad: return []
         }
@@ -589,6 +592,7 @@ enum BCDTouchNames {
         case .key(let vk): return keyName(vk)
         case .mouseLeft: return "Left click"
         case .mouseRight: return "Right click"
+        case .mouseMiddle: return "Middle click"
         case .keyStick(.wasd): return "WASD stick"
         case .keyStick(.arrows): return "Arrow-key stick"
         case .keyboard: return "Show keyboard"

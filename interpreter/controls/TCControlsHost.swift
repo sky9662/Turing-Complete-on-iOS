@@ -296,6 +296,10 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
         case 25: TCInputMeasurement.shared.start()
         case 26: guard TCCloudModel.shared.testDownload() else { return 0 }
         case 27: TCCloudModel.shared.writeTestStatus()
+        case 38: guard TCCloudModel.shared.testContentDownload() else { return 0 }
+        case 39: TCCloudModel.shared.cancelContentProbe()
+        case 40: TCControlMouse(2,y >= 0.5 ? 1 : 0)
+        case 41: TCControlMouseStatus()
         case 28: model.setFullScreenTrackpad(y >= 0.5)
         case 29:
             guard !TCCloudModel.shared.busy else { return 0 }

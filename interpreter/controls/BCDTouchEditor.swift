@@ -314,7 +314,7 @@ enum BCDTouchEditorTab: String, CaseIterable, Identifiable {
         switch action {
         case .key: return .keys
         case .pad: return .controller
-        case .none, .mouseLeft, .mouseRight, .keyStick, .keyboard: return .mouse
+        case .none, .mouseLeft, .mouseRight, .mouseMiddle, .keyStick, .keyboard: return .mouse
         }
     }
 }
@@ -477,7 +477,7 @@ struct BCDTouchInspector: View {
 
     private var mouse: some View {
         VStack(alignment: .leading, spacing: 14) {
-            section("Mouse", [("Left click", .mouseLeft), ("Right click", .mouseRight)], wide: true)
+            section("Mouse", [("Left click", .mouseLeft), ("Right click", .mouseRight), ("Middle click", .mouseMiddle)], wide: true)
             section("Sticks", [("WASD", .keyStick(.wasd)), ("Arrow keys", .keyStick(.arrows))], wide: true)
             section("Other", [("Keyboard", .keyboard), ("Nothing", .none)], wide: true)
         }

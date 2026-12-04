@@ -7,7 +7,7 @@ int main(void) {
     TCInputState state = {0};
     assert(!tcInputChange(state.keys, 256, -1, 1));
     assert(!tcInputChange(state.keys, 256, 256, 1));
-    assert(!tcInputChange(state.mouse, 2, 2, 1));
+    assert(!tcInputChange(state.mouse, 3, 3, 1));
     assert(!tcInputChange(state.keys, 256, 0x11, 0));
     assert(tcInputChange(state.keys, 256, 0x11, 1));
     assert(!tcInputChange(state.keys, 256, 0x11, 1));
@@ -26,14 +26,20 @@ int main(void) {
     assert(tcInputModifiers(&state) == 0);
     // All 64 latch controls plus the pad's drag may hold the same mouse input.
     unsigned down_edges=0, up_edges=0;
-    for (int i=0; i<65; ++i) down_edges += tcInputChange(state.mouse, 2, 0, 1);
+    for (int i=0; i<65; ++i) down_edges += tcInputChange(state.mouse, 3, 0, 1);
     assert(down_edges == 1 && state.mouse[0] == 65);
-    for (int i=0; i<64; ++i) up_edges += tcInputChange(state.mouse, 2, 0, 0);
+    for (int i=0; i<64; ++i) up_edges += tcInputChange(state.mouse, 3, 0, 0);
     assert(up_edges == 0 && state.mouse[0] == 1);
-    assert(tcInputChange(state.mouse, 2, 0, 0));
-    assert(!tcInputChange(state.mouse, 2, 0, 0));
-    assert(tcInputChange(state.mouse, 2, 1, 1));
+    assert(tcInputChange(state.mouse, 3, 0, 0));
+    assert(!tcInputChange(state.mouse, 3, 0, 0));
+    assert(tcInputChange(state.mouse, 3, 1, 1));
     assert(state.mouse[0] == 0 && state.mouse[1] == 1);
-    assert(tcInputChange(state.mouse, 2, 1, 0));
+    assert(tcInputChange(state.mouse, 3, 1, 0));
+    assert(tcInputChange(state.mouse,3,2,1));
+    assert(!tcInputChange(state.mouse,3,2,1));
+    assert(!tcInputChange(state.mouse,3,2,0));
+    assert(state.mouse[2] == 1 && state.mouse[0] == 0 && state.mouse[1] == 0);
+    assert(tcInputChange(state.mouse,3,2,0));
+    assert(!tcInputChange(state.mouse,3,2,0));
     puts("PASS: overlapping keys/buttons, modifier aliases, unmatched releases, 64 latches plus trackpad drag");
 }

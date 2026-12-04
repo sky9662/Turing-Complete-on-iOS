@@ -8,6 +8,7 @@
 #include "TCControlsBridge.h"
 #include "input_state.h"
 #include <math.h>
+#include <stdatomic.h>
 
 extern void TCApplyPendingCloudBeforeGame(void);
 @interface TCCloudEarlyFiles : NSObject @end
@@ -18,6 +19,7 @@ extern void TCApplyPendingCloudBeforeGame(void);
 @interface NSEvent : NSObject
 + (CGPoint)mouseLocation;
 + (NSUInteger)modifierFlags;
++ (NSUInteger)pressedMouseButtons;
 @property NSUInteger type, modifierFlags;
 @property CGPoint locationInWindow;
 @property double timestamp;
@@ -26,6 +28,11 @@ extern void TCApplyPendingCloudBeforeGame(void);
 @property(copy) NSString *characters, *charactersIgnoringModifiers;
 @property double scrollingDeltaX, scrollingDeltaY, deltaX, deltaY;
 @property BOOL hasPreciseScrollingDeltas;
+@end
+@interface TCMiddleMouseEvent : NSEvent @end
+@implementation TCMiddleMouseEvent
+- (NSInteger)buttonNumber { return 2; }
+- (NSInteger)clickCount { return 1; }
 @end
 @interface NSApplication : NSObject
 + (instancetype)sharedApplication;
@@ -53,6 +60,13 @@ static void (*tcPreviousSetFlags)(id, SEL, NSUInteger);
 static TCInputState tcInput;
 #define tcHeldKeys tcInput.keys
 #define tcHeldMouse tcInput.mouse
+static _Atomic(unsigned int) tcMiddlePressed;
+static NSUInteger (*tcPreviousPressed)(id, SEL);
+static NSUInteger tcPressed(id object, SEL selector) {
+    return (tcPreviousPressed ? tcPreviousPressed(object,selector) : 0) |
+        (atomic_load_explicit(&tcMiddlePressed,memory_order_relaxed) ? 4u : 0u);
+}
+static void tcPost(NSEvent *event);
 
 // A gesture value delivered to our own known AppKit overlay method. The method
 // remains the owner of gMouse, its cursor, button state, and local monitors.
@@ -82,12 +96,22 @@ void TCControlMove(double x, double y) {
     if (!NSThread.isMainThread || !tcLegacyControls || !isfinite(x) || !isfinite(y)) return;
     // Hand off from test pointer coordinates without jumping back to stale gMouse.
     CGPoint target = TCIReleaseAutomationPointer(), current = [NSEvent mouseLocation];
-    tcRelative(target.x - current.x + x, current.y - target.y + y);
+    double dx=target.x-current.x+x,dy=current.y-target.y+y;
+    tcRelative(dx,dy);
+    if (tcHeldMouse[2] && (dx != 0 || dy != 0)) {
+        NSEvent *event=[TCMiddleMouseEvent new];event.type=27;
+        event.deltaX=dx;event.deltaY=dy;tcPost(event);
+    }
 }
 void TCControlMouse(int button, int down) {
-    if (!NSThread.isMainThread || !tcLegacyControls || button < 0 || button > 1) return;
-    if (!tcInputChange(tcHeldMouse, 2, button, down)) return;
+    if (!NSThread.isMainThread || !tcLegacyControls || button < 0 || button > 2) return;
+    if (!tcInputChange(tcHeldMouse, 3, button, down)) return;
     TCControlMove(0, 0); // GLFW needs the motion before a button event.
+    if (button == 2) {
+        atomic_store_explicit(&tcMiddlePressed,down != 0,memory_order_relaxed);
+        NSEvent *event=[TCMiddleMouseEvent new];event.type=down ? 25 : 26;
+        tcPost(event);return;
+    }
     UIButton *sender = [UIButton new]; sender.tag = button;
     if (down) [tcLegacyControls mouseDown:sender]; else [tcLegacyControls mouseUp:sender];
 }
@@ -188,7 +212,17 @@ void TCControlText(const char *utf8) {
 void TCControlReset(void) {
     if (!NSThread.isMainThread) return;
     for (int i=0; i<256; ++i) if (tcHeldKeys[i]) { tcHeldKeys[i]=1; TCControlKey(i,0); }
-    for (int i=0; i<2; ++i) if (tcHeldMouse[i]) { tcHeldMouse[i]=1; TCControlMouse(i,0); }
+    for (int i=0; i<3; ++i) if (tcHeldMouse[i]) { tcHeldMouse[i]=1; TCControlMouse(i,0); }
+}
+extern void TCMiddleEventStats(NSUInteger *,NSUInteger *,NSUInteger *);
+void TCControlMouseStatus(void) {
+    if (!NSThread.isMainThread) return;
+    NSUInteger down=0,up=0,drag=0;TCMiddleEventStats(&down,&up,&drag);
+    NSDictionary *status=@{@"held_middle":@(tcHeldMouse[2]),@"pressed_middle":@(([NSEvent pressedMouseButtons]&4)!=0),
+        @"routed_down":@(down),@"routed_up":@(up),@"routed_drag":@(drag)};
+    NSData *bytes=[NSJSONSerialization dataWithJSONObject:status options:0 error:NULL];
+    NSString *path=[NSHomeDirectory() stringByAppendingPathComponent:@"Documents/TCMouse-status.json"];
+    [bytes writeToFile:path atomically:YES];
 }
 static void tcInstall(id object, SEL selector, UIView *root) {
     tcPreviousInstall(object, selector, root);
@@ -205,6 +239,9 @@ static void tcInstall(id object, SEL selector, UIView *root) {
     Method flags = class_getClassMethod(NSEvent.class, @selector(modifierFlags));
     Method setter = class_getInstanceMethod(NSEvent.class, @selector(setModifierFlags:));
     if (!install || !flags || !setter) return; // Keep the original controls if the pinned ABI differs.
+    Method pressed=class_getClassMethod(NSEvent.class,@selector(pressedMouseButtons));
+    if (pressed) tcPreviousPressed=(void *)method_setImplementation(pressed,(IMP)tcPressed);
+    else class_addMethod(object_getClass(NSEvent.class),@selector(pressedMouseButtons),(IMP)tcPressed,"Q@:");
     tcPreviousFlags = (void *)method_setImplementation(flags, (IMP)tcFlags);
     tcPreviousSetFlags = (void *)method_setImplementation(setter, (IMP)tcSetFlags);
     tcPreviousInstall = (void *)method_setImplementation(install, (IMP)tcInstall);

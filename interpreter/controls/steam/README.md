@@ -59,6 +59,31 @@ There is no deletion propagation or automatic background upload in this version.
 
 ## Content primitives
 
+`SteamContentDownload` connects authorization, bounded HTTPS, manifest decoding
+and verified chunks in memory. HTTPS sessions have no cookies/credential store
+or disk cache, refuse every redirect, enforce header/stream byte limits, check
+unencoded response lengths and sanitize URL-bearing transport errors. A 401/403
+can obtain one normal per-host CM authorization refresh; a second refusal is
+terminal and 429 is not automatically retried. There is no plain-HTTP fallback.
+Manifest ZIPs must provide a bounded size in the first local header (descriptor
+and zip64 layouts are currently unsupported); CRC and decoded identity are
+checked before use. Chunks must be listed by that manifest and pass the full
+AES/decompression/SHA-1/Adler pipeline. Session identity is checked around I/O.
+Host tests intercept every request with URLProtocol, including redirects,
+oversize bodies, HTTP refusals and URL-bearing errors, without a live account.
+
+Development-only TCI_CONTENT_PROBE=1, together with TCI_LOCAL_CONTROL=1, enables
+one explicit paired-USB content_probe command. A bounded app-local selection
+file chooses the Mac depot/version and an approved HTTPS host. It downloads a
+manifest and one 256-byte to 2-MiB chunk into memory, writing only scalar status
+and hashes to the app's Documents folder. content_cancel cancels this work.
+This never uploads saves, writes a game install tree, modifies DRM, or exposes
+credentials/keys/authorization URLs. Production installation, version/ownership
+UI, full-file validation, safe tree staging, resumable bulk transfer and on-device
+conversion remain separate unfinished work. The initial isolated request
+sessions are suitable for this probe; bulk-transfer connection reuse is not yet
+implemented.
+
 `SteamContentAuthorization` implements the normal authenticated CM depot-key,
 manifest-request-code and per-host CDN-authorization requests. It checks reply
 wire types/identity, explicit EResult, bounded keys/tokens, cancellation and the
