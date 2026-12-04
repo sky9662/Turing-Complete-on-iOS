@@ -178,7 +178,30 @@ enum TCConversionJob {
                 }
                 status(fields)
             } catch {
-                status(["phase":"failed","success":false,"reason":"Selected staged source failed conversion or integrity checks. Working game and downloaded source are preserved."])
+                var code:String
+                switch error {
+                case TCConversionValidation.Invalid.format: code="metadata_format"
+                case TCConversionValidation.Invalid.dependency: code="dependency"
+                case TCConversionValidation.Invalid.symbol: code="import_symbol"
+                case TCPhonePackage.Invalid.source: code="package_source"
+                case TCPhonePackage.Invalid.resource: code="package_resources"
+                case TCPhonePackage.Invalid.io: code="package_io"
+                case TCPhonePackage.Invalid.space: code="package_space"
+                case TCStoredZIP.Invalid.path: code="zip_path"
+                case TCStoredZIP.Invalid.duplicate: code="zip_duplicate"
+                case TCStoredZIP.Invalid.limit: code="zip_limit"
+                case TCStoredZIP.Invalid.state: code="zip_state"
+                case TCStoredZIP.Invalid.io: code="zip_io"
+                default: code="conversion_or_integrity"
+                }
+                var fields:[String:Any]=["phase":"failed","success":false,"reason":"Selected staged source failed conversion or integrity checks. Working game and downloaded source are preserved."]
+                if let detail=error as? TCConversionValidation.Failure {
+                    code=detail.category.rawValue
+                    // App-private metadata diagnostic only; never tokens,
+                    // transfer URLs, account details or downloaded code bytes.
+                    fields["diagnostic_stage"]=detail.stage;fields["diagnostic_subject"]=detail.subject
+                }
+                fields["error_code"]=code;status(fields)
             }
         }
         return true

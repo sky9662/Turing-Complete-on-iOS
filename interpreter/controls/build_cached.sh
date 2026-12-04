@@ -31,6 +31,7 @@ xcrun --sdk macosx clang -target "$native_geometry" -fobjc-arc -O2 -Wall -Wextra
 xcrun --sdk macosx clang -target "$native_geometry" -fobjc-arc -O2 -Wall -Wextra -Werror -dynamiclib -framework Foundation -Wl,-undefined,dynamic_lookup "$repo/interpreter/controls/cloud_launch.m" -o "$out/cloud-launch-test.dylib"
 xcrun --sdk macosx clang -target "$native_geometry" -fobjc-arc -O2 -Wall -Wextra -Werror -framework Foundation "$repo/interpreter/controls/tests/cloud_launch.m" -o "$out/cloud-launch-test"
 "$out/cloud-launch-test" "$out/cloud-launch-test.dylib"
+"$out/cloud-launch-test" "$out/cloud-launch-test.dylib" early
 for name in TCControls TCEvents; do
     xcrun nm -u "$out/iphoneos/$name.framework/$name" > "$out/$name-imports.txt"
     if grep -E 'pthread_jit_write|mprotect|mach_vm_protect' "$out/$name-imports.txt"; then exit 1; fi

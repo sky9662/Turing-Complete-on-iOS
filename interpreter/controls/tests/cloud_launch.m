@@ -18,6 +18,24 @@ static NSUInteger begins, launches, activations, otherLifecycle;
 - (void)sceneDidEnterBackground:(id)scene;
 - (void)sceneWillEnterForeground:(id)scene;
 @end
+static ShimSceneDelegate *earlyScene;
+static NSUInteger earlyPolls,policyCalls;
+@interface NSApplication : NSObject
+- (BOOL)setActivationPolicy:(NSInteger)policy;
+- (void)finishLaunching;
+- (id)nextEventMatchingMask:(unsigned long long)mask untilDate:(id)date inMode:(id)mode dequeue:(BOOL)dequeue;
+@end
+@implementation NSApplication
+- (BOOL)setActivationPolicy:(NSInteger)policy { (void)policy;policyCalls++;return YES; }
+- (void)finishLaunching {}
+- (id)nextEventMatchingMask:(unsigned long long)mask untilDate:(id)date inMode:(id)mode dequeue:(BOOL)dequeue {
+    (void)mask;(void)date;(void)mode;if(dequeue)abort();earlyPolls++;
+    [earlyScene finishMacLaunch];
+    double deadline=NSProcessInfo.processInfo.systemUptime+1;
+    while(!launches && NSProcessInfo.processInfo.systemUptime<deadline)CFRunLoopRunInMode(kCFRunLoopDefaultMode,0.01,false);
+    if(!launches)abort();return nil;
+}
+@end
 @implementation ShimSceneDelegate
 - (void)finishMacLaunch { launches++;[self sceneDidBecomeActive:nil]; }
 - (void)sceneDidBecomeActive:(id)scene { (void)scene;activations++; }
@@ -36,9 +54,19 @@ static void lifecycle(ShimSceneDelegate *scene) {
 }
 int main(int argc,char **argv) {
     @autoreleasepool {
-        if(argc!=2)abort();
+        if(argc!=2&&argc!=3)abort();
         void *library=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);if(!library){fprintf(stderr,"%s\n",dlerror());abort();}
         ShimSceneDelegate *scene=[ShimSceneDelegate new];scene.window=[TCLaunchWindow new];scene.window.rootViewController=[NSObject new];
+        if(argc==3) {
+            earlyScene=scene;
+            CFRunLoopTimerRef timer=CFRunLoopTimerCreateWithHandler(NULL,CFAbsoluteTimeGetCurrent()+0.01,0,0,0,^(CFRunLoopTimerRef t){(void)t;if(!resumeCloud)abort();resumeCloud(resumeContext);});
+            CFRunLoopAddTimer(CFRunLoopGetMain(),timer,kCFRunLoopCommonModes);CFRelease(timer);
+            NSApplication *app=[NSApplication new];check([app setActivationPolicy:0]);
+            check(launches==1&&begins==1&&earlyPolls==1&&policyCalls==1);
+            [app finishLaunching];check([app setActivationPolicy:0]);check(earlyPolls==1&&launches==1);
+            printf("Cloud early setup: %u synchronous startup ordering and once-only event-peek checks PASS\n",checks);
+            return 0;
+        }
         lifecycle(scene);check(activations==0&&otherLifecycle==0);
         [scene finishMacLaunch];check(begins==1&&launches==0&&resumeCloud!=NULL);
         [scene finishMacLaunch];check(begins==1&&launches==0);

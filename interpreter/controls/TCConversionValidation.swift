@@ -6,6 +6,7 @@ import Darwin
 struct TCConversionMetadata: Decodable {
     struct Import: Decodable { let name, library: String; let ordinal, table: Int; let weak: Bool }
     let schema: Int
+    let two_level: Bool
     let dependencies, exports: [String]
     let imports: [Import]
     static func read(_ input: Data, exportsOnly: Bool = false) throws -> Self {
@@ -23,7 +24,8 @@ struct TCConversionMetadata: Decodable {
 }
 
 enum TCConversionValidation {
-    enum Invalid: Error { case format, dependency, symbol }
+    enum Invalid: String, Error { case format, dependency, symbol }
+    struct Failure: Error { let category:Invalid;let stage,subject:String }
     static let frameworks = ["AppKitShim","CocoaShim","HIToolboxShim","MesaCore","MoltenVK","OpenGLShim","TCI","TCEvents","TCControls"]
     static let systemLibraries: Set<String> = Set([
         "CoreFoundation","CoreGraphics","CoreServices","CoreVideo","Foundation","OpenAL","Security","UniformTypeIdentifiers"
@@ -36,7 +38,9 @@ enum TCConversionValidation {
         guard Set(images.keys) == Set(TCConversionPaths.images) else { throw Invalid.format }
         var reports: [String:TCConversionMetadata] = [:], available: [String:Set<String>] = [:]
         for name in TCConversionPaths.images {
-            let report = try TCConversionMetadata.read(images[name]!)
+            let report:TCConversionMetadata
+            do { report=try TCConversionMetadata.read(images[name]!) }
+            catch { throw Failure(category:.format,stage:"converted_metadata",subject:name) }
             guard !report.imports.contains(where: { $0.name == "_pthread_jit_write_protect_np" }) else { throw Invalid.symbol }
             reports[name] = report
             if name.hasSuffix(".dylib") { available["@executable_path/Frameworks/"+name] = Set(report.exports) }
@@ -45,12 +49,16 @@ enum TCConversionValidation {
         // as data; never dlopen a file from Downloads or Conversions.
         for name in frameworks {
             let url = bundle.appendingPathComponent("Frameworks/\(name).framework/\(name)")
-            let info = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
-            guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize,
-                  size > 0, size <= 128*1024*1024 else { throw Invalid.dependency }
-            let data = try Data(contentsOf:url,options:.mappedIfSafe)
-            guard data.count == size else { throw Invalid.dependency }
-            available["@executable_path/Frameworks/\(name).framework/\(name)"] = Set(try TCConversionMetadata.read(data,exportsOnly:true).exports)
+            let data:Data
+            do {
+                let info = try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+                guard info.isRegularFile == true, info.isSymbolicLink != true, let size = info.fileSize,
+                      size > 0, size <= 128*1024*1024 else { throw Invalid.dependency }
+                data=try Data(contentsOf:url,options:.mappedIfSafe)
+                guard data.count == size else { throw Invalid.dependency }
+            } catch { throw Failure(category:.dependency,stage:"installed_framework",subject:name) }
+            do { available["@executable_path/Frameworks/\(name).framework/\(name)"] = Set(try TCConversionMetadata.read(data,exportsOnly:true).exports) }
+            catch { throw Failure(category:.format,stage:"framework_metadata",subject:name) }
         }
         let dependencies = Set(reports.values.flatMap(\.dependencies))
         var handles: [String:UnsafeMutableRawPointer] = [:]
@@ -58,7 +66,7 @@ enum TCConversionValidation {
         for path in dependencies where available[path] == nil {
             // Only this fixed set of normal, built-in OS libraries may be
             // queried. Downloaded image names are handled by metadata above.
-            guard systemLibraries.contains(path), let handle = dlopen(path,RTLD_LAZY|RTLD_LOCAL) else { throw Invalid.dependency }
+            guard systemLibraries.contains(path), let handle = dlopen(path,RTLD_LAZY|RTLD_LOCAL) else { throw Failure(category:.dependency,stage:"system_library",subject:path) }
             handles[path] = handle
         }
         var cache: [String:Bool] = [:]
@@ -76,8 +84,9 @@ enum TCConversionValidation {
             let own = Set(report.exports)
             for item in report.imports where !item.weak {
                 let found: Bool
-                if item.table == 1 && item.ordinal == 0 { found = own.contains(item.name) }
-                else if (item.table == 1 && item.ordinal == -1) || (item.table == 0 && item.ordinal == 0xff) {
+                if !report.two_level { found = visible.contains(item.name) || handles.keys.contains { systemContains($0,item.name) } }
+                else if item.table != 0 && item.ordinal == 0 { found = own.contains(item.name) }
+                else if (item.table != 0 && item.ordinal == -1) || (item.table == 0 && item.ordinal == 0xff) {
                     found = reports["Turing Complete"]!.exports.contains(item.name)
                 }
                 else if !item.library.isEmpty {
@@ -85,7 +94,7 @@ enum TCConversionValidation {
                 } else {
                     found = visible.contains(item.name) || handles.keys.contains { systemContains($0,item.name) }
                 }
-                guard found else { _ = name; throw Invalid.symbol }; checked += 1
+                guard found else { throw Failure(category:.symbol,stage:"import_lookup",subject:name+":"+item.library+":"+item.name) }; checked += 1
             }
         }
         return Result(libraries:dependencies.count,imports:checked)

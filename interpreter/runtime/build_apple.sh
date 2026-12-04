@@ -68,6 +68,7 @@ xcrun --sdk macosx clang -target "$native_geometry" -fobjc-arc -O2 -Wall -Wextra
 xcrun --sdk macosx clang -target "$native_geometry" -fobjc-arc -O2 -Wall -Wextra -Werror -dynamiclib -framework Foundation -Wl,-undefined,dynamic_lookup "$repo/interpreter/controls/cloud_launch.m" -o "$out/cloud-launch-test.dylib"
 xcrun --sdk macosx clang -target "$native_geometry" -fobjc-arc -O2 -Wall -Wextra -Werror -framework Foundation "$repo/interpreter/controls/tests/cloud_launch.m" -o "$out/cloud-launch-test"
 "$out/cloud-launch-test" "$out/cloud-launch-test.dylib"
+"$out/cloud-launch-test" "$out/cloud-launch-test.dylib" early
 # Test the core, including rejected control transfers and bounded loops.
 xcrun --sdk macosx clang++ -target arm64-apple-macos14.0 "${flags[@]}" -DTCI_TEST -DTCI_INSTRUCTION_BUDGET=1000000 "$repo/interpreter/runtime/bridge.cc" "$repo/interpreter/runtime/test_bridge.cc" "$libraries/macosx/libvixl.a" -Wl,-export_dynamic -o "$out/core-test"
 "$out/core-test"
@@ -88,7 +89,9 @@ xcrun --sdk macosx clang -target arm64-apple-macos14.0 -c "$repo/interpreter/run
 xcrun --sdk macosx clang++ -target arm64-apple-macos14.0 -std=c++17 -O2 "$repo/interpreter/runtime/fixture_main.cc" "$fixture/wrappers.o" "$fixture/stack.o" -Wl,-export_dynamic -Wl,-fixup_chains -o "$fixture/original"
 "$out/python/bin/python" "$repo/interpreter/runtime/prepare_copy.py" "$fixture/original" --output "$fixture/patched" --report "$fixture/audit.json" --trampoline "$out/trampoline.o"
 "$out/iphoneos/converter-host/converter-test" "$fixture/original" "$out/trampoline.o" "$fixture/cpp-patched" "$fixture/patched"
-"$out/python/bin/python" "$repo/interpreter/controls/converter/test_metadata.py" "$out/iphoneos/converter-host/metadata-test" "$fixture/cpp-patched"
+xcrun --sdk macosx clang -target arm64-apple-macos14.0 -O0 "$repo/interpreter/controls/converter/legacy_fixture.c" -Wl,-no_fixup_chains -Wl,-undefined,dynamic_lookup -o "$fixture/legacy"
+xcrun --sdk macosx clang -target arm64-apple-macos14.0 -O0 "$repo/interpreter/controls/converter/legacy_fixture.c" -Wl,-no_fixup_chains -Wl,-flat_namespace -Wl,-undefined,dynamic_lookup -o "$fixture/legacy-flat"
+"$out/python/bin/python" "$repo/interpreter/controls/converter/test_metadata.py" "$out/iphoneos/converter-host/metadata-test" "$fixture/cpp-patched" "$fixture/legacy"
 test -x "$fixture/patched"
 codesign --force --sign - "$fixture/Frameworks/TCI.framework/TCI"
 codesign --force --sign - "$fixture/patched"

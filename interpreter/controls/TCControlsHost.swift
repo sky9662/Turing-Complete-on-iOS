@@ -237,7 +237,11 @@ private final class TCTouchpadView: UIView {
         return !model.editing && !model.menu && !model.help && !model.cloud && !keyboardField.isFirstResponder
     }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-        !(gestureRecognizer is UIPinchGestureRecognizer || otherGestureRecognizer is UIPinchGestureRecognizer)
+        // A one-finger SwiftUI drag may have begun before the second finger
+        // arrives. Let pinch recognize too; model.pinching then suppresses the
+        // drag and restores its start positions before applying scale.
+        if gestureRecognizer is UIPinchGestureRecognizer || otherGestureRecognizer is UIPinchGestureRecognizer { return model.editing }
+        return true
     }
     @objc private func editorPinch(_ gesture: UIPinchGestureRecognizer) {
         switch gesture.state {

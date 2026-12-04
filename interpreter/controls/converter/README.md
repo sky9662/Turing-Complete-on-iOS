@@ -1,5 +1,16 @@
 # Data-only static adapter conversion
 
+The metadata report supports chained imports and bounded legacy dyld
+bind/lazy/weak opcode streams, and records the image's two-level or flat
+namespace. Weak coalescing is represented as weak lookup with the actual symbol
+import flag retained. Unknown/threaded programs, truncated operands, invalid
+ordinals, guest segment bounds and excessive repeat/operation counts are
+rejected. Backward 64-bit ULEB deltas are accepted only with a destination in
+the selected segment. No bind destination is accessed as a host address.
+Independent linked legacy fixtures compare against LIEF binding metadata;
+malformed and backward-delta fixtures run under ASan/UBSan. These reports do
+not execute the reported image or replace normal loader/signature checks.
+
 The C API ports the public runtime/prepare_copy.py algorithm to a statically
 compiled library. It rewrites a known unencrypted thin ARM64 chained-fixup image
 and the independently assembled bundled trampoline into unsigned bytes. It

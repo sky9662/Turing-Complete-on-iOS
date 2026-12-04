@@ -9,7 +9,8 @@ from tc_windows import commands, convert, inspect, normalize_linkedit_string_poo
 from test_audio_retarget import fixture, retarget, ADAPTER
 
 EXECUTABLE, SOURCE = map(pathlib.Path, sys.argv[1:3])
-del sys.argv[1:3]
+LEGACY = pathlib.Path(sys.argv[3]) if len(sys.argv)>3 else None
+del sys.argv[1:]
 
 class Metadata(unittest.TestCase):
     def invoke(self, mode, raw, *, mapping=(), install_id='-', rpath='-', dependency='-', valid=True):
@@ -133,5 +134,72 @@ class Metadata(unittest.TestCase):
         exports=json.loads(self.invoke('exports',raw))
         self.assertEqual(exports['exports'],actual['exports']);self.assertEqual(exports['imports'],[])
         self.invoke('report',SOURCE.read_bytes(),valid=False)
+
+    @unittest.skipIf(LEGACY is None, 'native legacy fixture not supplied')
+    def test_legacy_two_level_and_flat_bindings(self):
+        import lief
+        for source in [LEGACY,LEGACY.with_name(LEGACY.name+'-flat')]:
+            with self.subTest(source=source.name):
+                raw=self.invoke('retag',source.read_bytes())
+                expected=inspect(raw);actual=json.loads(self.invoke('report',raw))
+                self.assertEqual(actual['two_level'],not expected['flat_namespace'])
+                self.assertEqual(actual['dependencies'],expected['dependencies'])
+                self.assertEqual(actual['exports'],expected['exports'])
+                rows={(x['name'],x['library'] or '',x['ordinal'],x['weak'],0) for x in expected['imports']}
+                parsed=lief.MachO.parse(list(raw)).at(0)
+                self.assertTrue(parsed.has_dyld_info)
+                self.assertFalse(parsed.has_dyld_chained_fixups)
+                for binding in parsed.dyld_info.bindings:
+                    ordinal=binding.library_ordinal;weak=binding.weak_import
+                    if binding.binding_class==lief.MachO.DyldBindingInfo.CLASS.WEAK:
+                        # LIEF models this coalescing stream as weak-import/self.
+                        # Preserve implicit weak lookup (-3) and the on-disk
+                        # import flag (zero in this defined-weak fixture).
+                        ordinal=-3;weak=False
+                    library=expected['dependencies'][ordinal-1] if ordinal>0 else ''
+                    rows.add((binding.symbol.name,library,ordinal,weak,2))
+                got={(x['name'],x['library'],x['ordinal'],x['weak'],x['table']) for x in actual['imports']}
+                self.assertEqual(got,rows)
+
+    @unittest.skipIf(LEGACY is None, 'native legacy fixture not supplied')
+    def test_legacy_stream_bounds_opcodes_and_backward_delta(self):
+        raw=self.invoke('retag',LEGACY.read_bytes())
+        p=32;dyld=None;link=None;segments=[]
+        for kind,command in commands(raw):
+            if kind in (0x22,0x80000022):dyld=p
+            if kind==0x19:
+                name=command[8:24].rstrip(b'\0')
+                if name==b'__LINKEDIT':link=p
+                segments.append((name,struct.unpack_from('<Q',command,32)[0]))
+            p+=len(command)
+        self.assertIsNotNone(dyld);self.assertIsNotNone(link)
+        offset,size=struct.unpack_from('<II',raw,dyld+16)
+        self.assertGreater(size,0)
+        for opcode in (0xd0,0xe0,0xff,0x1f,0x7f):
+            bad=bytearray(raw);bad[offset]=opcode
+            self.invoke('report',bytes(bad),valid=False)
+        bad=bytearray(raw);bad[offset]=0x20;struct.pack_into('<I',bad,dyld+20,1)
+        self.invoke('report',bytes(bad),valid=False)
+        bad=bytearray(raw);struct.pack_into('<I',bad,dyld+16,0xffffffff)
+        self.invoke('report',bytes(bad),valid=False)
+        segment,capacity=next((i,n) for i,(name,n) in enumerate(segments) if name.startswith(b'__DATA') and n>=8)
+        def uleb(value):
+            out=bytearray()
+            while value>=128:out.append((value&127)|128);value>>=7
+            out.append(value);return out
+        def with_stream(stream):
+            # Retain canonical LINKEDIT ordering and every recorded range.
+            self.assertLessEqual(len(stream),size)
+            image=bytearray(raw);image[offset:offset+size]=stream+bytes(size-len(stream))
+            return bytes(image)
+        head=bytes([0x11,0x40])+b'_puts\0'+bytes([0x51,0x70|segment])
+        # Bind twice to the same guest slot using a 64-bit backward delta.
+        # The reporter never reads or writes that slot as a host address.
+        stream=head+uleb(0)+b'\x90\x80'+uleb((1<<64)-8)+b'\x90\0'
+        report=json.loads(self.invoke('report',with_stream(stream)))
+        self.assertTrue(any(x['table']==2 and x['name']=='_puts' and x['ordinal']==1 for x in report['imports']))
+        self.invoke('report',with_stream(head+uleb(capacity)+b'\x90\0'),valid=False)
+        self.invoke('report',with_stream(b'\xc0'+uleb(250001)+b'\0\0'),valid=False)
+        self.invoke('report',with_stream(b'\x20'+b'\xff'*10+b'\0'),valid=False)
 
 if __name__=='__main__':unittest.main()

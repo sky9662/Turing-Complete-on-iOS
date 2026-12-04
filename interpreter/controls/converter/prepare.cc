@@ -84,7 +84,7 @@ static uint64_t stub(M::Binary& b,const std::string& name) {
 // associates one library with a symbol name even when a rename creates a
 // duplicate name. Keep ordinal, weakness and table origin in the comparison.
 using Imports=std::set<std::tuple<std::string,std::string,int,bool,int>>;
-static Imports imports(const Bytes& b,bool rename=false) {
+static Imports imports(const Bytes& b,bool rename=false,bool legacyAllowed=false) {
   require(b.size()>=32 && word(b,0)==0xfeedfacf && word(b,4)==0x0100000c);
   const auto count=word(b,16),length=word(b,20);require(count<=2048 && length<=b.size()-32);
   auto string=[&](uint64_t start,uint64_t end) {
@@ -92,7 +92,7 @@ static Imports imports(const Bytes& b,bool rename=false) {
     const auto last=std::find(first,b.begin()+end,0);require(last!=b.begin()+end);
     return std::string(first,last);
   };
-  std::vector<std::string> libs;size_t p=32,sym=0,fix=0;
+  std::vector<std::string> libs;std::vector<uint64_t> segmentSizes;size_t p=32,sym=0,fix=0,dyld=0;
   const std::set<uint32_t> loads={0xc,0x80000018,0x8000001f,0x20,0x80000023};
   for(uint32_t i=0;i<count;i++) {
     require(p<=32+length && 32+length-p>=8);const auto kind=word(b,p),size=word(b,p+4);
@@ -100,9 +100,11 @@ static Imports imports(const Bytes& b,bool rename=false) {
     if(loads.count(kind)) {require(size>=24);const auto off=word(b,p+8);require(off>=24 && off<size);libs.push_back(string(p+off,p+size));}
     if(kind==2) {require(!sym && size==24);sym=p;}
     if(kind==0x80000034) {require(!fix && size==16);fix=p;}
+    if(kind==0x22 || kind==0x80000022) {require(!dyld && size==48);dyld=p;}
+    if(kind==0x19) {require(size>=72);segmentSizes.push_back(wide(b,p+32));}
     p+=size;
   }
-  require(p==32+length && sym && fix && libs.size()<=240);Imports result;
+  require(p==32+length && sym && (fix || (legacyAllowed && dyld)) && libs.size()<=240);Imports result;
   auto add=[&](std::string name,int ordinal,bool weak,int source) {
     require(!name.empty());if(rename && name=="_pthread_jit_write_protect_np")name="_dlsym";
     result.emplace(name,ordinal>0 && size_t(ordinal)<=libs.size() ? libs[ordinal-1] : "",ordinal,weak,source);
@@ -116,6 +118,77 @@ static Imports imports(const Bytes& b,bool rename=false) {
     const auto ordinal=desc>>8;require(ordinal<=int(libs.size()) || ordinal==0xfe || ordinal==0xff);
     add(string(stroff+index,stroff+strsize),desc>>8,(desc&0x40)!=0,0);
   }
+  if(!fix) {
+    // Legacy dyld bind/lazy/weak streams are data, never executed. Decode the
+    // bounded opcode state directly so no Symbol::library name association or
+    // permissive third-party-parser recovery can hide an unresolved binding.
+    uint64_t operations=0,binds=0;
+    for(const auto field:{16u,24u,32u}) {
+      uint64_t cursor=word(b,dyld+field),size=word(b,dyld+field+4);
+      require(cursor<=b.size() && size<=b.size()-cursor);if(!size)continue;
+      const uint64_t end=cursor+size;const bool lazy=field==32,weakStream=field==24;
+      int ordinal=weakStream ? -3 : 0;uint64_t address=0,segment=UINT64_MAX;unsigned type=1,flags=0;
+      std::string symbol;bool done=false;
+      auto byte=[&]() {require(cursor<end && ++operations<=1000000);return b[cursor++];};
+      auto uleb=[&]() {
+        uint64_t value=0;for(unsigned shift=0;shift<70;shift+=7) {
+          const auto x=byte();require(shift<63 || (x&0x7f)<=1);
+          value|=uint64_t(x&0x7f)<<shift;if(!(x&0x80))return value;
+        }require(false);return uint64_t(0);
+      };
+      auto sleb=[&]() {
+        for(unsigned i=0;i<10;i++) {const auto x=byte();if(i==9)require(x==0 || x==0x7f);if(!(x&0x80))return;}
+        require(false);
+      };
+      auto advance=[&](uint64_t delta) {
+        // Older linkers also encode a backward delta as a 64-bit ULEB value.
+        // Its modular destination must stay in the selected guest segment.
+        const uint64_t next=address+delta;
+        if(delta>UINT64_MAX-address)require(segment<segmentSizes.size() && next<=segmentSizes[segment]);
+        address=next;
+      };
+      auto bind=[&]() {
+        require(++binds<=250000 && !symbol.empty() && segment<segmentSizes.size());
+        const uint64_t width=type==1 ? 8 : 4;
+        require(address<=segmentSizes[segment] && width<=segmentSizes[segment]-address);
+        require(ordinal>=-3 && ordinal<=int(libs.size()));
+        add(symbol,ordinal,(flags&1)!=0,2);
+      };
+      while(cursor<end) {
+        const auto value=byte();const unsigned opcode=value&0xf0,immediate=value&0xf;
+        if(opcode==0) {
+          require(immediate==0);done=true;
+          if(!lazy) {while(cursor<end)require(byte()==0);break;}
+          ordinal=0;address=0;segment=UINT64_MAX;type=1;flags=0;symbol.clear();continue;
+        }
+        done=false;
+        switch(opcode) {
+          case 0x10: ordinal=immediate;require(ordinal<=int(libs.size()));break;
+          case 0x20: {const auto n=uleb();require(n<=libs.size());ordinal=int(n);break;}
+          case 0x30: ordinal=immediate ? int(immediate)-16 : 0;require(ordinal>=-3);break;
+          case 0x40: {
+            require((immediate&~9u)==0);flags=immediate;symbol=string(cursor,end);
+            require(symbol.size()<=4096);cursor+=symbol.size()+1;break;
+          }
+          case 0x50: require(immediate>=1 && immediate<=3);type=immediate;break;
+          case 0x60: require(immediate==0);sleb();break;
+          case 0x70: segment=immediate;require(segment<segmentSizes.size());address=uleb();break;
+          case 0x80: require(immediate==0);advance(uleb());break;
+          case 0x90: require(immediate==0);bind();advance(8);break;
+          case 0xa0: {require(immediate==0);bind();advance(8);advance(uleb());break;}
+          case 0xb0: bind();advance(8+uint64_t(immediate)*8);break;
+          case 0xc0: {
+            require(immediate==0);const auto n=uleb(),skip=uleb();require(n<=250000-binds);
+            for(uint64_t i=0;i<n;i++){bind();advance(8);advance(skip);}break;
+          }
+          default: require(false); // Threaded/unknown bind programs are unsupported.
+        }
+      }
+      require(done);
+    }
+    return result;
+  }
+  if(dyld)for(const auto field:{16u,24u,32u})require(word(b,dyld+field+4)==0);
   const uint64_t offset=word(b,fix+8),size=word(b,fix+12);
   require(size>=28 && offset<=b.size() && size<=b.size()-offset);
   const uint64_t entries=word(b,offset+8),names=word(b,offset+12),n=word(b,offset+16);
@@ -421,13 +494,13 @@ extern "C" int TCMachOReport(const uint8_t* input,size_t inputSize,int exportsOn
       if(c.kind==0x21 || c.kind==0x2c)require(word(c.bytes,16)==0);
       if(loads.count(c.kind)) {require(c.bytes.size()>=24);libraries.push_back(TCRetagDetail::stringAt(c.bytes,word(c.bytes,8)));}
     }
-    require(platforms==1 && (word(raw,24)&0x80)!=0);
+    require(platforms==1);
     auto owner=M::Parser::parse(raw);require(owner && owner->size()==1 && M::check_layout(*owner));
-    const auto rows=exportsOnly ? Imports{} : imports(raw);
+    const auto rows=exportsOnly ? Imports{} : imports(raw,false,true);
     std::set<std::string> exports;
     for(const auto& s:owner->at(0)->exported_symbols()) {require(s.has_export_info());exports.insert(s.name());}
     require(rows.size()<=250000 && exports.size()<=250000);
-    std::string json="{\"schema\":1,\"dependencies\":[";bool first=true;
+    std::string json="{\"schema\":1,\"two_level\":"+std::string((word(raw,24)&0x80) ? "true" : "false")+",\"dependencies\":[";bool first=true;
     for(const auto& path:libraries) {if(!first)json+=',';first=false;json+=jsonString(path);}
     json+="],\"exports\":[";first=true;
     for(const auto& name:exports) {if(!first)json+=',';first=false;json+=jsonString(name);require(json.size()<=16*1024*1024);}

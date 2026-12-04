@@ -60,6 +60,15 @@ interrupted directory swap. Old pending downloads cannot be applied without a
 fresh authenticated comparison. The native barrier fixture tests delayed/no
 completion, suppressed lifecycle callbacks and once-only release.
 
+A physical negative test found that waiting at the first frame poll can be
+too late: an application may already have cached its progress. The adapter now
+starts the pinned shim's normal UIKit fiber from application setup
+(setActivationPolicy or finishLaunching), using a non-consuming event peek.
+This needs a physical test with progress absent before cold launch, followed by
+verified sync and actual in-game unlocks; native callback tests alone do not
+establish correct cache ordering. The original snapshot must be backed up and
+restored if the negative test fails. No automatic remote upload is used.
+
 The UI compares first and transfers in the user's selected direction. The
 default asks on differences; users may remember cloud-to-device or
 device-to-cloud for future launches. New accounts reset that preference to Ask.

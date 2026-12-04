@@ -6,6 +6,7 @@
 @interface NSObject (TCCloudLaunchAccess)
 - (id)window;
 - (id)rootViewController;
+- (id)nextEventMatchingMask:(unsigned long long)mask untilDate:(id)date inMode:(id)mode dequeue:(BOOL)dequeue;
 @end
 extern void TCBeginCloudStartup(void *controller,void (*completion)(void *),void *context);
 static void (*previousFinish)(id,SEL);
@@ -13,12 +14,15 @@ static void (*previousActive)(id,SEL,id),(*previousResign)(id,SEL,id);
 static void (*previousBackground)(id,SEL,id),(*previousForeground)(id,SEL,id);
 static BOOL waiting, finished;
 static id launchScene;
+static BOOL earlyEvents;
+static BOOL (*previousPolicy)(id,SEL,NSInteger);
+static void (*previousAppFinish)(id,SEL);
 static double gateTime, releaseTime;
 static BOOL originalReturned;
 static void TCLaunchRecord(void) {
     if(![NSProcessInfo.processInfo.environment[@"TCI_LOCAL_CONTROL"] isEqualToString:@"1"])return;
     NSDictionary *record=@{@"schema":@1,@"waiting":@(waiting),@"release_requested":@(finished),
-        @"original_returned":@(originalReturned),@"gate_uptime":@(gateTime),@"release_uptime":@(releaseTime)};
+        @"original_returned":@(originalReturned),@"early_event_pump":@(earlyEvents),@"gate_uptime":@(gateTime),@"release_uptime":@(releaseTime)};
     NSData *data=[NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingSortedKeys error:NULL];
     NSURL *documents=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     if(data&&documents)[data writeToURL:[documents URLByAppendingPathComponent:@"TCI-launch-barrier.json"] options:NSDataWritingAtomic error:NULL];
@@ -44,6 +48,21 @@ static void TCActive(id scene,SEL sel,id event) { if(!waiting&&previousActive)pr
 static void TCResign(id scene,SEL sel,id event) { if(!waiting&&previousResign)previousResign(scene,sel,event); }
 static void TCBackground(id scene,SEL sel,id event) { if(!waiting&&previousBackground)previousBackground(scene,sel,event); }
 static void TCForeground(id scene,SEL sel,id event) { if(!waiting&&previousForeground)previousForeground(scene,sel,event); }
+static void TCStartEarlyEvents(id app) {
+    if(!NSThread.isMainThread||earlyEvents||finished||launchScene)return;
+    earlyEvents=YES;
+    // GLFW's application setup occurs before its first ordinary game-frame
+    // poll. Start the existing UIKit fiber here so save sync can precede game
+    // progress loading. Peek only; do not consume any queued input.
+    [app nextEventMatchingMask:~0ull untilDate:NSDate.distantPast inMode:NSDefaultRunLoopMode dequeue:NO];
+    if(waiting)abort(); // A changed shim must not silently run unsynchronized.
+}
+static BOOL TCSetPolicy(id app,SEL selector,NSInteger policy) {
+    BOOL result=previousPolicy(app,selector,policy);TCStartEarlyEvents(app);return result;
+}
+static void TCAppFinish(id app,SEL selector) {
+    previousAppFinish(app,selector);TCStartEarlyEvents(app);
+}
 static IMP TCReplace(Class cls,NSString *name,IMP replacement) {
     Method method=class_getInstanceMethod(cls,NSSelectorFromString(name));
     return method?method_setImplementation(method,replacement):NULL;
@@ -59,5 +78,10 @@ static IMP TCReplace(Class cls,NSString *name,IMP replacement) {
     previousResign=(void *)TCReplace(cls,@"sceneWillResignActive:",(IMP)TCResign);
     previousBackground=(void *)TCReplace(cls,@"sceneDidEnterBackground:",(IMP)TCBackground);
     previousForeground=(void *)TCReplace(cls,@"sceneWillEnterForeground:",(IMP)TCForeground);
+    Class app=objc_getClass("NSApplication");
+    if(app) {
+        previousPolicy=(void *)TCReplace(app,@"setActivationPolicy:",(IMP)TCSetPolicy);
+        previousAppFinish=(void *)TCReplace(app,@"finishLaunching",(IMP)TCAppFinish);
+    }
 }
 @end
