@@ -7,6 +7,29 @@ never loads or executes the downloaded image, signs, modifies DRM/Steam checks,
 requests JIT or changes platform security. Ordinary signing and installation
 remain separate. This component alone does not convert/package a playable app.
 
+The metadata C API also ports tc_windows.py's bounded macOS-to-iOS platform,
+dependency, ID and rpath conversion. It removes a trailing signature as data;
+the result still requires ordinary signing. It preserves section content and
+addresses, existing dependency ordinals and protections. Adding the event
+adapter appends a dependency instead of renumbering existing imports. Strict
+LIEF layout verification remains enabled. At most15 unreferenced zero bytes
+between the last referenced LINKEDIT atom and a16-aligned trailing signature
+may be removed; nonzero data and larger gaps are rejected.
+
+The audio API matches retarget_audio.py for chained import formats1/2/3 and
+the matching undefined nlist symbol. Exactly one native OpenAL _alBufferData
+binding in both tables is required. Only its two library ordinal fields change;
+instructions, dependencies, other bindings and audio error handling are retained.
+Signed inputs, repeated conversion, compressed names, missing adapters, weak
+bindings and disagreeing symbol metadata are rejected.
+
+The opt-in phone diagnostic prepares both interpreter clients and converts four
+images from one completed, SHA-1-verified download receipt into a fresh job
+folder. It preserves previous conversions and publishes a final images receipt
+only after all four succeed. This is unsigned image data: dependency resolution,
+resources, IPA packaging and playability of that newly converted app remain
+separate checks. No downloaded image is loaded into the running process.
+
 LIEF 1.0.0 official static SDKs and exact corresponding source are pinned by
 size and SHA-256 in prepare_lief.py. Runtime and assembler SDK support must be
 disabled. The framework contains the exact source archive, SDK provenance and

@@ -224,4 +224,29 @@ for size in [0,4,7,20,31] {
 }
 var arm64eFixture = thinFixture; arm64eFixture[8] = 2
 do { _ = try TCMachOInput.arm64(arm64eFixture); preconditionFailure("untested subtype") } catch { checks += 1 }
-print("Controls: \(checks) gesture, press, layout, coordinated sync, ARM64 input bounds and preservation checks PASS")
+for (source,destination) in [
+    ("/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit","@executable_path/Frameworks/AppKitShim.framework/AppKitShim"),
+    ("/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Foundation.framework/Foundation"),
+    ("@rpath/game_engine.dylib","@executable_path/Frameworks/game_engine.dylib"),
+    ("@loader_path/libsteam_api.dylib","@executable_path/Frameworks/libsteam_api.dylib"),
+    ("/usr/lib/libSystem.B.dylib","/usr/lib/libSystem.B.dylib"),
+    ("@rpath/unknown.dylib","@rpath/unknown.dylib"),
+    ("/System/Library/Frameworks/Foo.framework/Versions/A/Other","/System/Library/Frameworks/Foo.framework/Versions/A/Other")
+] {
+    check(TCConversionPaths.destination(source) == destination, "public dependency path mapping")
+}
+func dependencyFixture(_ path: String) -> Data {
+    let text = Array(path.utf8)+[0], size = (24+text.count+7)/8*8
+    var bytes = thinFixture+Data(repeating:0,count:size)
+    func word(_ p: Int, _ n: Int) { for i in 0..<4 { bytes[p+i] = UInt8(truncatingIfNeeded:n>>(8*i)) } }
+    word(16,1);word(20,size);word(32,0xc);word(36,size);word(40,24)
+    bytes.replaceSubrange(56..<56+text.count,with:text);return bytes
+}
+let pathFixture = dependencyFixture("@rpath/compile.dylib")
+let pathPlan = try TCConversionPaths.mappings(pathFixture)
+check(pathPlan.count == 1 && pathPlan[0].1 == "@executable_path/Frameworks/compile.dylib", "bounded dependency command plan")
+for offset in [16,20,36,40] {
+    var malformed = pathFixture; malformed.replaceSubrange(offset..<offset+4,with:[255,255,255,255])
+    do { _ = try TCConversionPaths.mappings(malformed); preconditionFailure("malformed dependency command") } catch { checks += 1 }
+}
+print("Controls: \(checks) gesture, press, layout, coordinated sync, ARM64 input/path bounds and preservation checks PASS")

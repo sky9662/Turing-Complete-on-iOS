@@ -9,7 +9,71 @@ private enum TCConversionFailure: Error { case invalid, io, unsupported }
 
 
 private enum TCConversionJob {
-    struct Result: Sendable { let source: String, output: String; let size: Int }
+    struct Image: Codable, Sendable { let name: String, source_sha256: String, output_sha256: String; let output_bytes: Int }
+    struct Result: Sendable { let source: String, output: String; let size: Int; let images: [Image] }
+    static func hex(_ data: Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
+    static func converted(_ input: Data, adapter: Data? = nil, name: String) throws -> Data {
+        var pointer: UnsafeMutablePointer<UInt8>?, size = 0
+        let rc: Int32
+        if let adapter {
+            rc = input.withUnsafeBytes { bytes in adapter.withUnsafeBytes { object in
+                TCPrepareMachO(bytes.bindMemory(to:UInt8.self).baseAddress,input.count,
+                    object.bindMemory(to:UInt8.self).baseAddress,adapter.count,&pointer,&size)
+            } }
+        } else {
+            let pairs = try TCConversionPaths.mappings(input)
+            var strings: [UnsafeMutablePointer<CChar>] = []
+            defer { strings.forEach { Darwin.free($0) } }
+            for (source,destination) in pairs {
+                for path in [source,destination] {
+                    guard let value = strdup(path) else { throw TCConversionFailure.io }
+                    strings.append(value)
+                }
+            }
+            let mappings = pairs.indices.map { TCPathMapping(source:UnsafePointer(strings[$0*2]),destination:UnsafePointer(strings[$0*2+1])) }
+            func withOptional<T>(_ text: String?, _ body: (UnsafePointer<CChar>?) throws -> T) rethrows -> T {
+                if let text { return try text.withCString(body) }
+                return try body(nil)
+            }
+            rc = input.withUnsafeBytes { bytes in mappings.withUnsafeBufferPointer { table in
+                withOptional(name.hasSuffix(".dylib") ? "@rpath/"+name : nil) { id in
+                    withOptional(name == "Turing Complete" ? "@executable_path/Frameworks" : nil) { rpath in
+                        withOptional(name == "Turing Complete" ? TCConversionPaths.events : nil) { events in
+                            TCRetagMachO(bytes.bindMemory(to:UInt8.self).baseAddress,input.count,table.baseAddress,table.count,
+                                id,rpath,events,&pointer,&size)
+                        }
+                    }
+                }
+            } }
+        }
+        guard rc == 0, let pointer, size > 0, size <= 128*1024*1024 else { throw TCConversionFailure.unsupported }
+        defer { TCConverterFree(pointer) }
+        return Data(bytes:pointer,count:size)
+    }
+    static func audio(_ input: Data) throws -> Data {
+        var pointer: UnsafeMutablePointer<UInt8>?, size = 0
+        let rc = input.withUnsafeBytes { bytes in
+            TCRetargetAudio(bytes.bindMemory(to:UInt8.self).baseAddress,input.count,&pointer,&size)
+        }
+        guard rc == 0, let pointer, size == input.count else { throw TCConversionFailure.unsupported }
+        defer { TCConverterFree(pointer) }
+        return Data(bytes:pointer,count:size)
+    }
+    static func write(_ output: Data, folder: Int32, name: String) throws {
+        let temporary = name+".new", size = output.count
+        let fd = TCInstallFile(folder,temporary,UInt64(size))
+        guard fd >= 0 else { throw TCConversionFailure.io }; defer { Darwin.close(fd) }
+        try output.withUnsafeBytes { bytes in
+            var done = 0
+            while done < size {
+                try Task.checkCancellation()
+                let n = Darwin.pwrite(fd,bytes.baseAddress!.advanced(by:done),size-done,off_t(done))
+                if n < 0 && errno == EINTR { continue }
+                guard n > 0 else { throw TCConversionFailure.io }; done += n
+            }
+        }
+        guard fsync(fd) == 0, renameat(folder,temporary,folder,name) == 0, fsync(folder) == 0 else { throw TCConversionFailure.io }
+    }
     static func read(_ root: Int32, _ path: String, maximum: Int) throws -> Data {
         var size: UInt64 = 0
         let fd = TCInstallReadFile(root,path,UInt64(maximum),&size)
@@ -38,41 +102,37 @@ private enum TCConversionJob {
         let receipt = try JSONDecoder().decode(SteamInstallReceipt.self,from:read(stage,"receipt.json",maximum:2*1024*1024))
         guard receipt.schema == 1, receipt.appID == 1444480, receipt.depotID == 1444482,
               receipt.manifestID == String(manifest), receipt.entries.count <= 20000 else { throw TCConversionFailure.invalid }
-        let matches = receipt.entries.filter { $0.flags & 0x240 == 0 && $0.path.hasSuffix("/Contents/MacOS/compile.dylib") }
-        guard matches.count == 1, let entry = matches.first, entry.size <= 128*1024*1024, entry.sha1.count == 20 else { throw TCConversionFailure.invalid }
+        let suffix = "/Contents/MacOS/compile.dylib"
+        let matches = receipt.entries.filter { $0.flags & 0x240 == 0 && $0.path.hasSuffix(suffix) }
+        guard matches.count == 1, let compile = matches.first else { throw TCConversionFailure.invalid }
+        let prefix = String(compile.path.dropLast("compile.dylib".count))
         let payload = TCInstallDirectory(stage,"payload",0)
         guard payload >= 0 else { throw TCConversionFailure.io }; defer { Darwin.close(payload) }
-        let source = try read(payload,entry.path,maximum:128*1024*1024)
-        guard UInt64(source.count) == entry.size, Data(Insecure.SHA1.hash(data:source)) == entry.sha1 else { throw TCConversionFailure.invalid }
-        let thin = try TCMachOInput.arm64(source)
-        var result: UnsafeMutablePointer<UInt8>?, size = 0
-        let rc = thin.withUnsafeBytes { input in
-            adapter.withUnsafeBytes { object in
-                TCPrepareMachO(input.bindMemory(to:UInt8.self).baseAddress,thin.count,
-                    object.bindMemory(to:UInt8.self).baseAddress,adapter.count,&result,&size)
-            }
-        }
-        guard rc == 0, let result, size > 0, size <= 128*1024*1024 else { throw TCConversionFailure.unsupported }
-        defer { TCConverterFree(result) }
-        try Task.checkCancellation()
-        let output = Data(bytes:result,count:size)
-        let folder = TCInstallDirectory(root,"TCConversions/"+name,1)
+        // A fresh job folder leaves previous conversions and the working app intact.
+        // Only the final receipt denotes a complete four-image metadata conversion.
+        let folder = TCInstallDirectory(root,"TCConversions/"+name+"/"+UUID().uuidString,1)
         guard folder >= 0 else { throw TCConversionFailure.io }; defer { Darwin.close(folder) }
-        let fd = TCInstallFile(folder,"compile.unsigned.new",UInt64(size))
-        guard fd >= 0 else { throw TCConversionFailure.io }; defer { Darwin.close(fd) }
-        try output.withUnsafeBytes { bytes in
-            var done = 0
-            while done < size {
-                try Task.checkCancellation()
-                let n = Darwin.pwrite(fd,bytes.baseAddress!.advanced(by:done),size-done,off_t(done))
-                if n < 0 && errno == EINTR { continue }
-                guard n > 0 else { throw TCConversionFailure.io }; done += n
+        var images: [Image] = [], compileSource = "", compileOutput = "", compileSize = 0
+        for image in TCConversionPaths.images {
+            try Task.checkCancellation()
+            let entries = receipt.entries.filter { $0.flags & 0x240 == 0 && $0.path == prefix+image }
+            guard entries.count == 1, let entry = entries.first, entry.size <= 128*1024*1024,
+                  entry.sha1.count == 20 else { throw TCConversionFailure.invalid }
+            let source = try read(payload,entry.path,maximum:128*1024*1024)
+            guard UInt64(source.count) == entry.size, Data(Insecure.SHA1.hash(data:source)) == entry.sha1 else { throw TCConversionFailure.invalid }
+            var input = try TCMachOInput.arm64(source)
+            if image == "Turing Complete" || image == "compile.dylib" {
+                input = try converted(input,adapter:adapter,name:image)
+                try write(input,folder:folder,name:image+".adapter.unsigned")
+                if image == "compile.dylib" { compileSource = hex(source); compileOutput = hex(input); compileSize = input.count }
             }
+            var output = try converted(input,name:image)
+            if image == "Turing Complete" { output = try audio(output) }
+            try write(output,folder:folder,name:image+".ios.unsigned")
+            images.append(Image(name:image,source_sha256:hex(source),output_sha256:hex(output),output_bytes:output.count))
         }
-        guard fsync(fd) == 0, renameat(folder,"compile.unsigned.new",folder,"compile.unsigned") == 0,
-              fsync(folder) == 0 else { throw TCConversionFailure.io }
-        func hex(_ data: Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
-        return Result(source:hex(source),output:hex(output),size:size)
+        try write(JSONEncoder().encode(images),folder:folder,name:"images.json")
+        return Result(source:compileSource,output:compileOutput,size:compileSize,images:images)
     }
 }
 
@@ -103,7 +163,9 @@ private enum TCConversionJob {
                 let result = try await Task.detached { try TCConversionJob.run(support:support,manifest:manifest,adapter:adapter) }.value
                 status(["phase":"prepared","success":true,"source_sha256":result.source,
                     "output_sha256":result.output,"output_bytes":result.size,"unsigned_data_only":true,
-                    "converted_app_playability_verified":false])
+                    "ios_images":try JSONSerialization.jsonObject(with:JSONEncoder().encode(result.images)),
+                    "ios_metadata_conversion_complete":true,"dependency_resolution_verified":false,
+                    "ipa_packaged":false,"converted_app_playability_verified":false])
             } catch {
                 status(["phase":"failed","success":false,"reason":"Selected staged source failed conversion or integrity checks. Working game and downloaded source are preserved."])
             }

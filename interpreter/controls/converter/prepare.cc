@@ -4,9 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <new>
-// Independent local prototype of the public prepare_copy.py algorithm.
-// Emits an unsigned file as data. No execution, signing, DRM or JIT changes.
-// Not yet integrated with the app or a production converter.
+// Emits unsigned file data. No execution, signing, DRM or JIT changes.
 #include <LIEF/MachO.hpp>
 #include <LIEF/ELF.hpp>
 #include <LIEF/logging.hpp>
@@ -160,3 +158,198 @@ extern "C" int TCPrepareMachO(const uint8_t* input,size_t inputSize,const uint8_
     catch(...) { return 1; }
 }
 extern "C" void TCConverterFree(void* value) { std::free(value); }
+
+namespace TCRetagDetail {
+struct Command { uint32_t kind; Bytes bytes; };
+static std::vector<Command> parseCommands(const Bytes& b) {
+  require(b.size()>=32 && word(b,0)==0xfeedfacf && word(b,4)==0x0100000c && word(b,8)==0);
+  require(word(b,12)==2 || word(b,12)==6);
+  const auto count=word(b,16),size=word(b,20);require(count<=2048 && size<=b.size()-32);
+  std::vector<Command> result;size_t p=32;
+  for(uint32_t i=0;i<count;i++) {
+    auto kind=word(b,p),n=word(b,p+4);require(n>=8 && n%8==0 && p<=32+size && n<=32+size-p);
+    result.push_back({kind,Bytes(b.begin()+p,b.begin()+p+n)});p+=n;
+  }require(p==32+size);return result;
+}
+static std::string stringAt(const Bytes& b,size_t p) {
+  require(p<b.size());auto first=b.begin()+p,last=std::find(first,b.end(),0);require(last!=b.end());return {first,last};
+}
+static Bytes renameCommand(const Bytes& old,const std::string& name,size_t head) {
+  require(head<=old.size() && !name.empty() && name.size()<=4096 && name.find('\0')==std::string::npos);
+  const auto size=(head+name.size()+1+7)/8*8;Bytes out(size,0);
+  std::copy_n(old.begin(),head,out.begin());std::copy(name.begin(),name.end(),out.begin()+head);
+  put(out,4,size,4);put(out,8,head,4);return out;
+}
+static void trimSignatureAlignment(Bytes& b) {
+  // Only after removing a trailing 16-byte-aligned code signature. Preserve
+  // every referenced LINKEDIT atom; remove at most15 known zero padding bytes.
+  const auto cs=parseCommands(b);size_t p=32,link=0;uint64_t start=0,last=0;
+  for(const auto& c:cs) {
+    if(c.kind==0x19) {
+      std::string name(reinterpret_cast<const char*>(c.bytes.data()+8),16);name=name.substr(0,name.find('\0'));
+      if(name=="__LINKEDIT") {require(!link && word(c.bytes,64)==0);link=p;start=wide(c.bytes,40);require(wide(c.bytes,48)==b.size()-start);last=start;}
+    }p+=c.bytes.size();
+  }
+  require(link && start<b.size());size_t ranges=0;
+  auto range=[&](uint64_t off,uint64_t size) {if(!size)return;require(off>=start && off<=b.size() && size<=b.size()-off);last=std::max(last,off+size);ranges++;};
+  const std::set<uint32_t> atoms={0x1e,0x26,0x29,0x2b,0x2e,0x80000033,0x80000034,0x36,0x37,0x38};
+  for(const auto& c:cs) {
+    const auto& d=c.bytes;
+    if(c.kind==2) {require(d.size()==24);range(word(d,8),uint64_t(word(d,12))*16);range(word(d,16),word(d,20));}
+    else if(c.kind==0xb) {
+      require(d.size()==80);for(const auto& [i,n]:std::map<size_t,uint64_t>{{32,8},{40,56},{48,4},{56,4},{64,8},{72,8}})range(word(d,i),uint64_t(word(d,i+4))*n);
+    }else if(c.kind==0x22 || c.kind==0x80000022) {
+      require(d.size()==48);for(size_t i=8;i<48;i+=8)range(word(d,i),word(d,i+4));
+    }else if(atoms.count(c.kind)) {require(d.size()==16);range(word(d,8),word(d,12));}
+    else if(c.kind==0x16) {require(d.size()==16);range(word(d,8),uint64_t(word(d,12))*4);}
+    else if(c.kind==0x31) {require(d.size()==40);const auto off=wide(d,24),size=wide(d,32);if(off>=start)range(off,size);}
+  }
+  require(ranges>0 && last<=b.size());if(last==b.size())return;
+  require(b.size()%16==0 && last%8==0 && b.size()-last<=15 && std::all_of(b.begin()+last,b.end(),[](uint8_t x){return x==0;}));
+  b.resize(last);put(b,link+48,last-start,8);
+}
+static Bytes retag(Bytes b,const std::map<std::string,std::string>& mapping,
+                   const std::string& id,const std::string& rpath,const std::string& dependency) {
+  auto commands=parseCommands(b);const auto oldend=32+word(b,20);
+  size_t boundary=b.size(),signatures=0,signature=0,link=0,links=0;
+  for(size_t i=0;i<commands.size();i++) {
+    const auto& c=commands[i];const auto& d=c.bytes;
+    if(c.kind==0x21 || c.kind==0x2c) require(word(d,16)==0);
+    if(c.kind==0x1d) { require(d.size()==16);signatures++;signature=i; }
+    if(c.kind!=0x19) continue;
+    require(d.size()>=72);const uint64_t n=word(d,64);require(n*80<=d.size()-72);
+    std::string name(reinterpret_cast<const char*>(d.data()+8),16);name=name.substr(0,name.find('\0'));
+    if(name=="__LINKEDIT") { link=i;links++; }
+    for(uint64_t j=0;j<n;j++) { const auto off=word(d,72+j*80+48);if(off) boundary=std::min(boundary,size_t(off)); }
+  }
+  require(boundary>=oldend && boundary<b.size() && signatures<=1);
+  if(signatures) {
+    const auto off=word(commands[signature].bytes,8),size=word(commands[signature].bytes,12);
+    require(uint64_t(off)+size==b.size() && links==1);
+    auto& d=commands[link].bytes;const auto start=wide(d,40),length=wide(d,48);
+    require(start<=off && start<=b.size() && length==b.size()-start);
+    put(d,48,off-start,8);b.resize(off);
+  }
+  const std::set<uint32_t> loads={0xc,0x80000018,0x8000001f,0x20,0x80000023};
+  size_t platforms=0,depCount=0;std::vector<Command> result;
+  for(auto c:commands) {
+    auto& d=c.bytes;if(c.kind==0x1d)continue;
+    if(c.kind==0x32) {
+      require(d.size()>=24 && word(d,8)==1);put(d,8,2,4);put(d,12,0x110000,4);put(d,16,0x1b0100,4);platforms++;
+    }
+    if(loads.count(c.kind)) {
+      require(d.size()>=24);const auto old=stringAt(d,word(d,8));
+      if(auto it=mapping.find(old);it!=mapping.end()) d=renameCommand(d,it->second,24);
+      if(!dependency.empty() && stringAt(d,word(d,8))==dependency)depCount++;
+    }
+    if(c.kind==0xd && !id.empty())d=renameCommand(d,id,24);
+    if(c.kind==0x8000001c && !rpath.empty())d=renameCommand(d,rpath,12);
+    result.push_back(std::move(c));
+  }
+  require(platforms==1 && depCount<=1);
+  if(!dependency.empty() && depCount==0) {
+    Bytes command(24,0);put(command,0,0xc,4);
+    result.push_back({0xc,renameCommand(command,dependency,24)});
+  }
+  Bytes payload;for(const auto& c:result)payload.insert(payload.end(),c.bytes.begin(),c.bytes.end());
+  const auto end=32+payload.size();require(end<=boundary && std::max(size_t(oldend),end)<=b.size());
+  if(end>oldend)require(std::all_of(b.begin()+oldend,b.begin()+end,[](uint8_t v){return v==0;}));
+  std::fill(b.begin()+32,b.begin()+std::max(size_t(oldend),end),0);std::copy(payload.begin(),payload.end(),b.begin()+32);
+  put(b,16,result.size(),4);put(b,20,payload.size(),4);
+  if(signatures)trimSignatureAlignment(b);
+  auto output=normalize(std::move(b));auto check=M::Parser::parse(output);require(check && check->size()==1 && M::check_layout(*check));return output;
+}
+
+}
+
+static std::string tcPathString(const char* value,bool optional=false) {
+  if(!value) { require(optional);return {}; }
+  const auto length=strnlen(value,4097);require(length>0 && length<=4096);
+  return std::string(value,length);
+}
+extern "C" int TCRetagMachO(const uint8_t* input,size_t inputSize,const TCPathMapping* entries,size_t count,
+    const char* installID,const char* rpath,const char* dependency,uint8_t** output,size_t* outputSize) {
+  if(output) *output=nullptr;
+  if(outputSize) *outputSize=0;
+  if(!output || !outputSize || !input || inputSize<32 || inputSize>128*1024*1024 || count>256 || (count && !entries))return 1;
+  try {
+    LIEF::logging::disable();
+    std::map<std::string,std::string> mapping;
+    for(size_t i=0;i<count;i++)require(mapping.emplace(tcPathString(entries[i].source),tcPathString(entries[i].destination)).second);
+    auto data=TCRetagDetail::retag(Bytes(input,input+inputSize),mapping,tcPathString(installID,true),tcPathString(rpath,true),tcPathString(dependency,true));
+    require(!data.empty() && data.size()<=128*1024*1024);
+    auto* result=static_cast<uint8_t*>(std::malloc(data.size()));if(!result)return 2;
+    std::memcpy(result,data.data(),data.size());*output=result;*outputSize=data.size();return 0;
+  }catch(const std::bad_alloc&) {return 2;}catch(...) {return 1;}
+}
+
+static Bytes retargetAudio(const Bytes& raw) {
+  const auto cs=TCRetagDetail::parseCommands(raw);
+  require((word(raw,24)&0x80)!=0 && (word(raw,24)&0x100)==0);
+  const std::set<uint32_t> loads={0xc,0x80000018,0x8000001f,0x20,0x80000023};
+  size_t ordinal=0,old=0,next=0,platforms=0;Bytes fixups,symbols;
+  for(const auto& c:cs) {
+    const auto& d=c.bytes;
+    if(loads.count(c.kind)) {
+      require(d.size()>=24);ordinal++;
+      const auto name=TCRetagDetail::stringAt(d,word(d,8));
+      if(name=="/System/Library/Frameworks/OpenAL.framework/OpenAL") {require(!old);old=ordinal;}
+      if(name=="@executable_path/Frameworks/TCEvents.framework/TCEvents") {require(!next);next=ordinal;}
+    }
+    if(c.kind==0x32) {require(d.size()>=24 && word(d,8)==2);platforms++;}
+    if(c.kind==0x21 || c.kind==0x2c) require(word(d,16)==0);
+    // An output from retag is unsigned, so changing its import tables cannot
+    // silently invalidate an existing signature.
+    require(c.kind!=0x1d);
+    if(c.kind==0x22 || c.kind==0x80000022) {
+      require(d.size()==48);for(size_t p:{size_t(20),size_t(28),size_t(36)}) require(word(d,p)==0);
+    }
+    if(c.kind==0x80000034) {require(fixups.empty() && d.size()==16);fixups=d;}
+    if(c.kind==2) {require(symbols.empty() && d.size()==24);symbols=d;}
+  }
+  require(platforms==1 && old>0 && next>0 && next<0xf0 && !fixups.empty() && !symbols.empty());
+  const uint64_t offset=word(fixups,8),size=word(fixups,12);
+  require(size>=28 && offset<=raw.size() && size<=raw.size()-offset);
+  const uint64_t imports=word(raw,offset+8),names=word(raw,offset+12),count=word(raw,offset+16);
+  const auto format=word(raw,offset+20);
+  require(word(raw,offset)==0 && word(raw,offset+24)==0 && format>=1 && format<=3);
+  const uint64_t stride=format==3 ? 16 : format==2 ? 8 : 4;
+  require(imports>=28 && imports<=names && names<=size && count<=(names-imports)/stride);
+  auto string=[&](uint64_t start,uint64_t end) {
+    require(start<end && end<=raw.size());const auto first=raw.begin()+start;
+    const auto last=std::find(first,raw.begin()+end,0);require(last!=raw.begin()+end);
+    return std::string(first,last);
+  };
+  Bytes output=raw;size_t chainedCount=0,symbolCount=0;
+  for(uint64_t i=0;i<count;i++) {
+    const auto pos=offset+imports+i*stride;
+    const uint64_t value=format==3 ? wide(raw,pos) : word(raw,pos);
+    const uint64_t name=format==3 ? value>>32 : value>>9;
+    require(name<size-names);
+    if(string(offset+names+name,offset+size)!="_alBufferData")continue;
+    const uint64_t mask=format==3 ? 0xffff : 0xff,weak=format==3 ? 0x10000 : 0x100;
+    require((value&mask)==old && (value&weak)==0);
+    put(output,pos,(value&~mask)|next,format==3 ? 8 : 4);chainedCount++;
+  }
+  const uint64_t symoff=word(symbols,8),nsyms=word(symbols,12),stroff=word(symbols,16),strsize=word(symbols,20);
+  require(symoff<=raw.size() && nsyms<=(raw.size()-symoff)/16 && stroff<=raw.size() && strsize<=raw.size()-stroff);
+  for(uint64_t i=0;i<nsyms;i++) {
+    const auto pos=symoff+16*i;const auto index=word(raw,pos);const auto kind=raw[pos+4];
+    const uint16_t desc=uint16_t(raw[pos+6])|uint16_t(raw[pos+7])<<8;
+    if((kind&0xe0) || (kind&0xe) || !(kind&1) || wide(raw,pos+8) || index>=strsize)continue;
+    if(string(stroff+index,stroff+strsize)!="_alBufferData")continue;
+    require((desc>>8)==old);put(output,pos+6,(desc&0xff)|(next<<8),2);symbolCount++;
+  }
+  require(chainedCount==1 && symbolCount==1);return output;
+}
+
+extern "C" int TCRetargetAudio(const uint8_t* input,size_t inputSize,uint8_t** output,size_t* outputSize) {
+  if(output) *output=nullptr;
+  if(outputSize) *outputSize=0;
+  if(!output || !outputSize || !input || inputSize<32 || inputSize>128*1024*1024)return 1;
+  try {
+    const auto data=retargetAudio(Bytes(input,input+inputSize));
+    auto* result=static_cast<uint8_t*>(std::malloc(data.size()));if(!result)return 2;
+    std::memcpy(result,data.data(),data.size());*output=result;*outputSize=data.size();return 0;
+  }catch(const std::bad_alloc&) {return 2;}catch(...) {return 1;}
+}

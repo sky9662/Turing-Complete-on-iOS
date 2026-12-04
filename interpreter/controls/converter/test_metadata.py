@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Copyright 2026 sky9662. Independent fixtures only.
+import pathlib, struct, subprocess, sys, tempfile, unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT / 'scripts'))
+sys.path.insert(0, str(ROOT / 'interpreter/controls/tests'))
+from tc_windows import commands, convert, inspect, normalize_linkedit_string_pool
+from test_audio_retarget import fixture, retarget, ADAPTER
+
+EXECUTABLE, SOURCE = map(pathlib.Path, sys.argv[1:3])
+del sys.argv[1:3]
+
+class Metadata(unittest.TestCase):
+    def invoke(self, mode, raw, *, mapping=(), install_id='-', rpath='-', dependency='-', valid=True):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = pathlib.Path(tmp); source = folder/'input'; output = folder/'output'
+            source.write_bytes(raw)
+            args = [str(EXECUTABLE), mode, str(source)]
+            if mode == 'retag':
+                table = folder/'mapping.tsv'
+                table.write_text(''.join(a+'\t'+b+'\n' for a,b in mapping), encoding='utf-8')
+                args += [str(table), install_id, rpath, dependency]
+            result = subprocess.run(args+[str(output)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0 if valid else 10, result.stdout+result.stderr)
+            self.assertEqual(source.read_bytes(), raw)
+            self.assertEqual(output.exists(), valid)
+            return output.read_bytes() if valid else None
+
+    def test_retag_python_oracle_and_dependency_ordinals(self):
+        raw = SOURCE.read_bytes()
+        mapping = [('/usr/lib/libSystem.B.dylib', '@executable_path/Frameworks/SystemFixture.dylib')]
+        expected = normalize_linkedit_string_pool(convert(raw, dict(mapping)))
+        actual = self.invoke('retag', raw, mapping=mapping)
+        # Native ad-hoc signatures may have up to15 trailing zero alignment
+        # bytes. The retagger may remove those unreferenced bytes only.
+        self.assertLessEqual(len(expected)-len(actual), 15)
+        self.assertGreaterEqual(len(expected)-len(actual), 0)
+        before, after = inspect(expected), inspect(actual)
+        for field in ('imports','exports','dependencies','platforms'):
+            self.assertEqual(before[field], after[field])
+        self.assertEqual(after['platforms'], [2])
+        if len(actual)==len(expected):self.assertEqual(actual,expected)
+        def sections(image):
+            result=[]
+            for kind, command in commands(image):
+                if kind!=0x19:continue
+                count=struct.unpack_from('<I',command,64)[0]
+                for i in range(count):
+                    p=72+80*i
+                    size,offset=struct.unpack_from('<QI',command,p+40)
+                    # Zerofill sections have no file bytes.
+                    flags=struct.unpack_from('<I',command,p+64)[0]&0xff
+                    if flags in (1,0xc,0x12):continue
+                    result.append((command[p:p+80],image[offset:offset+size]))
+            return result
+        self.assertEqual(sections(actual),sections(expected))
+        extended = self.invoke('retag', raw, mapping=mapping, dependency=ADAPTER)
+        report = inspect(extended)
+        self.assertEqual(report['imports'], after['imports'])
+        self.assertEqual(report['dependencies'], after['dependencies']+[ADAPTER])
+        self.assertEqual(sections(extended),sections(actual))
+        self.invoke('retag', actual, valid=False) # No accidental repeated retag.
+
+    def test_retag_rejects_malformed_ranges_and_mapping(self):
+        raw = SOURCE.read_bytes()
+        variants = [raw[:31], raw[:128]]
+        for pos, value in [(0,0),(4,7),(8,2),(12,1),(16,0xffffffff),(20,0xffffffff)]:
+            bad=bytearray(raw);struct.pack_into('<I',bad,pos,value);variants.append(bytes(bad))
+        p=32
+        for kind, command in commands(raw):
+            if kind==0x32:
+                bad=bytearray(raw);struct.pack_into('<I',bad,p+8,7);variants.append(bytes(bad))
+            if kind==0x19:
+                bad=bytearray(raw);struct.pack_into('<I',bad,p+64,0xffffffff);variants.append(bytes(bad))
+            p+=len(command)
+        for bad in variants:
+            self.invoke('retag', bad, valid=False)
+        self.invoke('retag', raw, mapping=[('same','a'),('same','b')], valid=False)
+        self.invoke('retag', raw, dependency='x'*4097, valid=False)
+
+    def test_signature_tail_trim_is_only_small_unreferenced_zero_padding(self):
+        raw=SOURCE.read_bytes()
+        self.assertNotIn(0x1d,[kind for kind,_ in commands(raw)])
+        baseline=self.invoke('retag',raw)
+        def signed(padding, nonzero=False):
+            b=bytearray(raw); count,length=struct.unpack_from('<II',b,16)
+            end=32+length
+            self.assertEqual(b[end:end+16],bytes(16))
+            offset=len(b)+padding
+            b[end:end+16]=struct.pack('<4I',0x1d,16,offset,16)
+            struct.pack_into('<II',b,16,count+1,length+16)
+            p=32
+            for kind,command in commands(raw):
+                if kind==0x19 and command[8:24].rstrip(b'\0')==b'__LINKEDIT':
+                    start=struct.unpack_from('<Q',command,40)[0]
+                    struct.pack_into('<Q',b,p+48,offset+16-start)
+                p+=len(command)
+            b+=bytes([1 if nonzero else 0])*padding+bytes([0xa5])*16
+            return bytes(b)
+        padding=(-len(raw))%16
+        self.assertEqual(self.invoke('retag',signed(padding)),baseline)
+        self.invoke('retag',signed(padding+16),valid=False)
+        if padding:self.invoke('retag',signed(padding,nonzero=True),valid=False)
+
+    def test_audio_formats_match_independent_python(self):
+        for fmt in (1,2,3):
+            with self.subTest(fmt=fmt):
+                raw=fixture(fmt);expected,_=retarget(raw)
+                actual=self.invoke('audio',raw)
+                self.assertEqual(actual,expected)
+                self.invoke('audio',actual,valid=False)
+
+    def test_audio_rejects_inconsistent_or_out_of_bounds_metadata(self):
+        raw=fixture()
+        for offset,value in [(4,7),(8,2),(24,0),(540,2),(536,1),(520,0xffffffff),
+                             (524,0xffffffff),(528,0xffffffff),(532,4)]:
+            bad=bytearray(raw);struct.pack_into('<I',bad,offset,value)
+            self.invoke('audio',bytes(bad),valid=False)
+        bad=bytearray(raw);struct.pack_into('<H',bad,774,2<<8)
+        self.invoke('audio',bytes(bad),valid=False)
+        self.invoke('audio',raw[:600],valid=False)
+        self.invoke('audio',raw.replace(b'TCEvents',b'XXEvents'),valid=False)
+
+if __name__=='__main__':unittest.main()

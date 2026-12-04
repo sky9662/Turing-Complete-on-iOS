@@ -15,6 +15,20 @@ int TCPrepareMachO(const uint8_t* input,size_t inputSize,
                   const uint8_t* adapter,size_t adapterSize,
                   uint8_t** output,size_t* outputSize);
 void TCConverterFree(void* value);
+typedef struct { const char* source; const char* destination; } TCPathMapping;
+// Unsigned metadata conversion only: ordinary ARM64 macOS -> iOS17, bounded
+// load-command padding, path/ID/rpath mapping and optional signed-host adapter
+// dependency. Sections retain their addresses/content. Only unreferenced zero
+// alignment bytes after the final LINKEDIT atom may be trimmed when removing
+// a trailing signature; the result still needs normal signing/installation.
+int TCRetagMachO(const uint8_t* input,size_t inputSize,
+                const TCPathMapping* mappings,size_t mappingCount,
+                const char* installID,const char* rpath,const char* dependency,
+                uint8_t** output,size_t* outputSize);
+// Retarget exactly one ordinary OpenAL _alBufferData import to the existing
+// signed event adapter dependency. No instructions or load commands change.
+int TCRetargetAudio(const uint8_t* input,size_t inputSize,
+                    uint8_t** output,size_t* outputSize);
 #ifdef __cplusplus
 }
 #endif

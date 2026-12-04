@@ -31,4 +31,8 @@ if [ "$sdk" = macosx ]; then
         -fsanitize=address,undefined -fno-omit-frame-pointer -I "$library/include" \
         "$source_dir/test.cc" "$source_dir/prepare.cc" \
         -Wl,-load_hidden,"$out/libLIEF-private.a" -o "$out/converter-test"
+    xcrun --sdk macosx clang++ -target "$target" -std=c++17 -O2 -Wall -Wextra -Werror \
+        -fsanitize=address,undefined -fno-omit-frame-pointer -I "$library/include" \
+        "$source_dir/metadata_test.cc" "$source_dir/prepare.cc" \
+        -Wl,-load_hidden,"$out/libLIEF-private.a" -o "$out/metadata-test"
 fi

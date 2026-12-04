@@ -81,6 +81,7 @@ xcrun --sdk macosx clang -target arm64-apple-macos14.0 -c "$repo/interpreter/run
 xcrun --sdk macosx clang++ -target arm64-apple-macos14.0 -std=c++17 -O2 "$repo/interpreter/runtime/fixture_main.cc" "$fixture/wrappers.o" "$fixture/stack.o" -Wl,-export_dynamic -Wl,-fixup_chains -o "$fixture/original"
 "$out/python/bin/python" "$repo/interpreter/runtime/prepare_copy.py" "$fixture/original" --output "$fixture/patched" --report "$fixture/audit.json" --trampoline "$out/trampoline.o"
 "$out/iphoneos/converter-host/converter-test" "$fixture/original" "$out/trampoline.o" "$fixture/cpp-patched" "$fixture/patched"
+"$out/python/bin/python" "$repo/interpreter/controls/converter/test_metadata.py" "$out/iphoneos/converter-host/metadata-test" "$fixture/cpp-patched"
 test -x "$fixture/patched"
 codesign --force --sign - "$fixture/Frameworks/TCI.framework/TCI"
 codesign --force --sign - "$fixture/patched"
