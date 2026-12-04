@@ -25,7 +25,7 @@ enum TCAppIcons {
         return try files.keys.sorted().map { name in
             let url=root.appendingPathComponent(name)
             let st=try url.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
-            guard st.isRegularFile==true,st.isSymbolicLink!=true,let size=st.fileSize,size>=33,size<=2*1024*1024 else { throw Invalid.image }
+            guard st.isRegularFile==true,st.isSymbolicLink != true,let size=st.fileSize,size>=33,size<=2*1024*1024 else { throw Invalid.image }
             let data=try Data(contentsOf:url)
             func big(_ p:Int)->Int { (0..<4).reduce(0){ ($0<<8)|Int(data[p+$1]) } }
             guard data.count==size,Array(data.prefix(8))==[137,80,78,71,13,10,26,10],
