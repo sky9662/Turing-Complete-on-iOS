@@ -97,7 +97,7 @@ separate real-device verification; compiling does not establish either.
 
 The isolated controls lane uses the standard `macos-15-intel` runner when all
 interpreter/dependency sources and core build/test commands match the immutable
-`eb4893c51f7392ef380bf63ad97620f79b1d3758` baseline. It verifies that release's
+`e12033b089477140fcffaf8e4f33ae9dace28b99` baseline. It verifies that release's
 whole-archive SHA-256, rebuilds controls/events and runs native host tests, then
 compares every reused kit member byte for byte. An unknown source path, changed
 interpreter/dependency or core recipe selects the original full ARM64 lane.

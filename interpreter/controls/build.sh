@@ -27,7 +27,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>143</string>
+<key>CFBundleVersion</key><string>144</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -67,6 +67,8 @@ xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5
 "$out/cloud-transport-test"
 xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/auth/main.swift" -o "$out/steam-auth-test"
 "$out/steam-auth-test"
+xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/content_authorization/main.swift" -o "$out/steam-content-auth-test"
+"$out/steam-content-auth-test"
 xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/content/main.swift" -o "$out/steam-content-test"
 "$out/steam-content-test" "$source_dir/tests/content/chunks.json"
 

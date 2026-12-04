@@ -59,6 +59,26 @@ There is no deletion propagation or automatic background upload in this version.
 
 ## Content primitives
 
+`SteamContentAuthorization` implements the normal authenticated CM depot-key,
+manifest-request-code and per-host CDN-authorization requests. It checks reply
+wire types/identity, explicit EResult, bounded keys/tokens, cancellation and the
+same account before/after every await. A refusal never turns into a zero-code or
+empty-token success; these are accepted only with an explicit successful reply.
+No keys, authorization codes, token-bearing URLs or response payloads are logged
+or persisted. The selected app is fixed to Turing Complete; the depot/version
+still must come from the future owned-library/version selection flow.
+
+The primary content-service protobuf declares manifest_request_code as uint64
+(varint). This adapter uses that wire type, rather than the pinned downloader's
+fixed64 comment. HTTPS URL helpers accept bounded bare Steam content/static
+hostnames and the exact steampipe.akamaized.net fallback, encode bare tokens as
+one auth value and preserve validated signed query fragments. No HTTP fallback,
+LAN cache, arbitrary host, redirect handler, live CDN download or install UI is
+introduced by this authorization layer. Empty and expired token responses,
+changed accounts, malformed messages and cancellation have offline fixtures.
+
+Service fields: [primary Steam content-service protobuf](https://github.com/SteamTracking/Protobufs/blob/master/steam/steammessages_contentsystem.steamclient.proto).
+
 The content types are preparation for an owned Mac depot downloader. They do
 not fetch game files, write an install tree, convert binaries or install an IPA.
 Depot AES uses the authorized session's 32-byte depot key and Steam's encrypted
