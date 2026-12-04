@@ -116,6 +116,7 @@ struct BCDTouchLayer: View {
     /// madeira-bcd (Porthole port, item 9): floating sticks (BCDTouchFeel.floatingSticks, the in-game menu's touch settings; off by default).
     var floatingSticks = false
     @State private var marquee: CGRect?
+    var editorGestureGeneration = 0
 
     private func controlFrame(_ item: BCDTouchItem) -> CGRect {
         let diameter = BCDTouchGeometry.diameter(scale: item.scale, layoutScale: layoutScale)
@@ -193,6 +194,7 @@ struct BCDTouchLayer: View {
         }
         .frame(width: screen.width, height: screen.height, alignment: .topLeading)
         .onChange(of: editing) { _, isEditing in if !isEditing { marquee = nil } }
+        .onChange(of: editorGestureGeneration) { _,_ in marquee = nil }
         .transaction { $0.animation = nil }
     }
 }

@@ -19,6 +19,7 @@ def section(text, start, end):
 
 def isolated(paths, original_recipe, recipe, original_workflow, workflow):
     if any(p.startswith('interpreter/controls/converter/') for p in paths): return False
+    if any(pathlib.PurePosixPath(p).name in {'window_geometry.m', 'cloud_launch.m'} for p in paths): return False
     # A new/changed native content decoder or its dependency must execute its
     # host fixtures on ARM64, rather than only cross-compiling on Intel.
     native_content = {'SteamChunkBridge.c', 'SteamChunkBridge.h',

@@ -23,6 +23,7 @@ static double started, flushTotal, flushMax, ageTotal, ageMax;
 static uint64_t flushes, frames, events, motions;
 static BOOL pumpingFrame;
 static BOOL cooperativeFrames = YES;
+extern void TCRefreshGameGeometry(void);
 static void serviceUIKit(double seconds) {
 #if TARGET_OS_IPHONE
     if(cooperativeFrames && UIApplication.sharedApplication.applicationState == UIApplicationStateActive)
@@ -56,6 +57,7 @@ static void measuredFlush(id object,SEL selector) {
     // The polling shim queues input until GLFW's normal poll; it does not
     // directly re-enter game callbacks. Nested flushes retain their original.
     serviceUIKit(0.001);
+    TCRefreshGameGeometry();
     if(!measuring){previousFlush(object,selector);serviceUIKit(0);pumpingFrame=NO;return;}
     BOOL counted=[object respondsToSelector:@selector(submittedFrames)];
     NSUInteger before=counted?[object submittedFrames]:0;
@@ -68,6 +70,7 @@ static void measuredFlush(id object,SEL selector) {
 }
 static id measuredPoll(id object,SEL selector,unsigned long long mask,id date,id mode,BOOL dequeue) {
     NSEvent *event=previousPoll(object,selector,mask,date,mode,dequeue);
+    TCRefreshGameGeometry();
     if(measuring&&dequeue&&event&&NSThread.isMainThread){
         double age=NSProcessInfo.processInfo.systemUptime-event.timestamp;
         if(age>=0&&age<60){events++;ageTotal+=age;ageMax=MAX(ageMax,age);if(event.type>=5&&event.type<=7)motions++;}

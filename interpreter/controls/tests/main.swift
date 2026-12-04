@@ -251,4 +251,18 @@ for offset in [16,20,36,40] {
     var malformed = pathFixture; malformed.replaceSubrange(offset..<offset+4,with:[255,255,255,255])
     do { _ = try TCConversionPaths.mappings(malformed); preconditionFailure("malformed dependency command") } catch { checks += 1 }
 }
+let pinchOriginals = [editA.id:0.8,editB.id:1.2]
+let pinched = TCEditorGeometry.magnify([editA,editB,locked],originals:pinchOriginals,factor:1.5)
+check(near(pinched[0].scale,1.2) && near(pinched[1].scale,1.8) && pinched[2] == locked,"pinch scales snapshot and preserves locked control")
+let clampedPinch = TCEditorGeometry.magnify(pinched,originals:pinchOriginals,factor:100)
+check(near(clampedPinch[1].scale,BCDTouchGeometry.scaleRange.upperBound) && near(clampedPinch[0].scale/clampedPinch[1].scale,2.0/3.0),"pinch clamps whole group without losing scale ratios")
+check(TCEditorGeometry.magnify(pinched,originals:pinchOriginals,factor:1) == [editA,editB,locked],"pinch cancellation restores original sizes")
+check(TCEditorGeometry.magnify(pinched,originals:pinchOriginals,factor:.nan) == pinched,"invalid pinch preserves controls")
+let copies = TCEditorGeometry.duplicate([editA,editB,locked],selected:[editA.id,editB.id],screen:CGSize(width:1000,height:1000),layoutScale:1,grid:true)!
+check(Array(copies.items.prefix(3)) == [editA,editB,locked],"duplicate preserves every original")
+check(copies.selected.count == 2 && Set(copies.items.map(\.id)).count == 5 && copies.selected.isDisjoint(with:[editA.id,editB.id,locked.id]),"duplicate creates and selects independent IDs")
+var copiedA = copies.items[3];copiedA.id = editA.id;copiedA.x = editA.x;copiedA.y = editA.y
+check(copiedA == editA && copies.items[3].x != editA.x,"duplicate preserves action and appearance and offsets the new copy")
+let fullControls = (0..<64).map { _ in BCDTouchItem(id:UUID(),x:0.5,y:0.5,scale:1,action:.mouseMiddle) }
+check(TCEditorGeometry.duplicate(fullControls,selected:[fullControls[0].id],screen:CGSize(width:1000,height:1000),layoutScale:1,grid:false) == nil,"duplicate at capacity is all-or-nothing")
 print("Controls: \(checks) gesture, press, layout, coordinated sync, ARM64 input/path bounds and preservation checks PASS")

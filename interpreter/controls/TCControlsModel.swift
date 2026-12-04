@@ -26,6 +26,15 @@ import Foundation
     @Published var help = false
     @Published var cloud = false
     @Published var layoutSettings = false
+    @Published var namingLayout = false
+    @Published var newLayoutName = ""
+    @Published var choosingSave = false
+    @Published var pinching = false
+    @Published var editorGestureGeneration = 0
+    var editorScreen = CGSize(width:1024,height:768)
+    private var pinchScales: [UUID:Double] = [:]
+    private enum SaveIntent { case stay, finish, choose(String), empty }
+    private var saveIntent = SaveIntent.stay
     @Published var error: String?
     var keyboard: (() -> Void)?
     private var dragOrigins: [UUID: CGPoint] = [:]
@@ -108,14 +117,17 @@ import Foundation
     func padSurface(control: UUID, name: String, changed: @escaping (CGSize, Bool) -> Void) -> AnyView { AnyView(EmptyView()) }
 
     func select(_ id: UUID?) {
+        guard !pinching else { return }
         selected = id
         selectedIDs = id.map { [$0] } ?? []
     }
     func selectMany(_ ids: Set<UUID>) {
+        guard !pinching else { return }
         selectedIDs = ids.intersection(Set(items.map(\.id)))
         selected = selectedIDs.count == 1 ? selectedIDs.first : nil
     }
     func beginDrag(_ id: UUID) {
+        guard !pinching else { return }
         if !(selectedIDs.count > 1 && selectedIDs.contains(id)) { select(id) }
         guard items.first(where: { $0.id == id })?.locked != true else { dragOrigins = [:]; return }
         dragOrigins = Dictionary(uniqueKeysWithValues: items.filter {
@@ -123,7 +135,7 @@ import Foundation
         }.map { ($0.id, CGPoint(x: $0.x, y: $0.y)) })
     }
     func drag(_ id: UUID, delta: CGSize, screen: CGSize) {
-        guard !dragOrigins.isEmpty, screen.width > 0, screen.height > 0 else { return }
+        guard !pinching, !dragOrigins.isEmpty, screen.width > 0, screen.height > 0 else { return }
         let result = TCEditorGeometry.move(items, selected: selectedIDs, origins: dragOrigins, anchor: id,
             delta: delta, screen: screen, layoutScale: layoutScale, grid: gridSnap ? 20 : nil)
         if alignmentX != result.alignmentX { alignmentX = result.alignmentX }
@@ -131,6 +143,7 @@ import Foundation
         if items != result.items { items = result.items }
     }
     func endDrag(_ id: UUID, moved: Bool) {
+        guard !pinching else { return }
         dragOrigins = [:]; alignmentX = nil; alignmentY = nil
         if !moved { select(id) }
     }
@@ -174,15 +187,60 @@ import Foundation
     func editControls() { TCControlReset(); menu = false; baseline = items; select(nil); editing = true }
     func done() {
         TCControlReset()
-        if let i = profiles.firstIndex(where: { $0.id == layouts.activeID }) { profiles[i].items = items }
-        editing = false; toolbarVisible = false; select(nil); persist()
+        if items != baseline, profiles.contains(where: { $0.id == layouts.activeID && $0.items != items }) {
+            choosingSave = true; return
+        }
+        finishEditing(updateSaved:false)
+    }
+    func finishEditing(updateSaved: Bool) {
+        let previous = profiles
+        if updateSaved, let i = profiles.firstIndex(where:{ $0.id == layouts.activeID }) { profiles[i].items = items }
+        if !persist() { profiles = previous; refreshLayouts(); if updateSaved { return } }
+        editing = false; toolbarVisible = false; select(nil); baseline = items; choosingSave = false
     }
     func revert() { TCControlReset(); items = baseline; select(nil); refreshLayouts() }
-    func saveAsNewLayout() {
-        guard !layouts.readOnly, profiles.count < 32 else { return }
+    func saveAsNewLayout() { requestLayoutName(.stay) }
+    func saveNewAndFinish() { requestLayoutName(.finish) }
+    private func requestLayoutName(_ intent: SaveIntent) {
+        guard !layouts.readOnly, profiles.count < 32 else { error = "Remove an unused layout before saving another."; return }
+        saveIntent = intent; newLayoutName = layouts.nextName; namingLayout = true
+    }
+    var canSaveNamedLayout: Bool {
+        let name = newLayoutName.trimmingCharacters(in:.whitespacesAndNewlines)
+        return !name.isEmpty && name.count <= 80 && !layouts.entries.contains { $0.name.compare(name,options:[.caseInsensitive,.diacriticInsensitive]) == .orderedSame }
+    }
+    func confirmLayoutName() {
+        guard canSaveNamedLayout, !layouts.readOnly, profiles.count < 32 else { return }
+        let previous = profiles, active = layouts.activeID
         let id = UUID().uuidString
-        profiles.append(TCLayoutProfile(id: id, name: layouts.nextName, items: items))
-        layouts.activeID = id; refreshLayouts(); persist()
+        profiles.append(TCLayoutProfile(id:id,name:newLayoutName.trimmingCharacters(in:.whitespacesAndNewlines),items:items))
+        layouts.activeID = id
+        guard persist() else { profiles = previous; layouts.activeID = active; refreshLayouts(); return }
+        namingLayout = false
+        switch saveIntent {
+        case .stay: break
+        case .finish: finishEditing(updateSaved:false)
+        case .choose(let id): chooseLayout(id,keepCurrentFirst:false)
+        case .empty: newLayout(keepCurrentFirst:false)
+        }
+    }
+    func duplicate(_ ids: Set<UUID>) {
+        guard editing, let result = TCEditorGeometry.duplicate(items,selected:ids,screen:editorScreen,layoutScale:layoutScale,grid:gridSnap) else { return }
+        items = result.items; selectMany(result.selected)
+    }
+    func canDuplicate(_ ids: Set<UUID>) -> Bool { !ids.isEmpty && items.count + items.filter { ids.contains($0.id) }.count <= 64 }
+    func beginPinch() {
+        guard editing, !pinching else { return }
+        for i in items.indices { if let point = dragOrigins[items[i].id] { items[i].x = Double(point.x); items[i].y = Double(point.y) } }
+        dragOrigins = [:]; alignmentX = nil; alignmentY = nil
+        pinchScales = Dictionary(uniqueKeysWithValues:items.filter { selectedIDs.contains($0.id) && !$0.locked }.map { ($0.id,$0.scale) })
+        guard !pinchScales.isEmpty else { return }
+        pinching = true; editorGestureGeneration += 1
+    }
+    func magnify(_ factor: Double) { if pinching { items = TCEditorGeometry.magnify(items,originals:pinchScales,factor:factor) } }
+    func endPinch(cancelled: Bool = false) {
+        if cancelled { magnify(1) }
+        pinchScales = [:]; pinching = false; editorGestureGeneration += 1
     }
     func chooseLayout(_ id: String, keepCurrentFirst: Bool) {
         let next = id == "builtin.turing" ? Self.defaults() : profiles.first { $0.id == id }?.items
@@ -191,7 +249,7 @@ import Foundation
             guard !layouts.readOnly, profiles.count < 32 else {
                 error = "Keep your current controls: a new layout cannot be saved. Remove an unused layout or finish editing first."; return
             }
-            saveAsNewLayout()
+            requestLayoutName(.choose(id)); return
         }
         TCControlReset(); items = next; layouts.activeID = id; select(nil); baseline = items; refreshLayouts(); persist()
     }
@@ -200,7 +258,7 @@ import Foundation
             guard !layouts.readOnly, profiles.count < 32 else {
                 error = "Keep your current controls: a new layout cannot be saved. Remove an unused layout or finish editing first."; return
             }
-            saveAsNewLayout()
+            requestLayoutName(.empty); return
         }
         TCControlReset(); items = []; layouts.activeID = ""; select(nil); baseline = []; editing = true; refreshLayouts(); persist()
     }
@@ -229,14 +287,14 @@ import Foundation
         }
         layouts.unsaved = reference.map { comparable($0) != comparable(items) } ?? true
     }
-    func persist() {
+    @discardableResult func persist() -> Bool {
         refreshLayouts()
-        guard !layouts.readOnly else { return }
+        guard !layouts.readOnly else { return false }
         let doc = TCLayoutDocument(items: items, profiles: profiles, activeID: layouts.activeID ?? "",
             visible: visible, opacity: opacity, layoutScale: layoutScale, sensitivity: sensitivity, trackpad: trackpad,
             fullScreenTrackpad: fullScreenTrackpad, gridSnap: gridSnap)
-        do { try TCLayoutStore.write(doc, to: url); error = nil; layoutSync.request() }
-        catch { self.error = "Controls could not be saved. Your previous configuration is preserved." }
+        do { try TCLayoutStore.write(doc, to: url); error = nil; layoutSync.request(); return true }
+        catch { self.error = "Controls could not be saved. Your previous configuration is preserved."; return false }
     }
     private func update(_ id: UUID, _ change: (inout BCDTouchItem) -> Void) {
         guard let i = items.firstIndex(where: { $0.id == id }) else { return }

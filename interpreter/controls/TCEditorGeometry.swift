@@ -102,4 +102,34 @@ enum TCEditorGeometry {
         }
         return updated
     }
+    static func magnify(_ items: [BCDTouchItem], originals: [UUID:Double], factor: Double) -> [BCDTouchItem] {
+        guard factor.isFinite, factor > 0, !originals.isEmpty,
+              originals.values.allSatisfy({ $0.isFinite && $0 > 0 }) else { return items }
+        let range = BCDTouchGeometry.scaleRange
+        let minimum = originals.values.map { range.lowerBound / $0 }.max()!
+        let maximum = originals.values.map { range.upperBound / $0 }.min()!
+        let ratio = min(max(factor,minimum),maximum)
+        var result = items
+        for i in result.indices where !result[i].locked {
+            if let original = originals[result[i].id] { result[i].scale = original * ratio }
+        }
+        return result
+    }
+    struct Copies { let items: [BCDTouchItem]; let selected: Set<UUID> }
+    static func duplicate(_ items: [BCDTouchItem], selected: Set<UUID>, screen: CGSize, layoutScale: Double, grid: Bool) -> Copies? {
+        let chosen = items.filter { selected.contains($0.id) }
+        guard !chosen.isEmpty, items.count + chosen.count <= 64, screen.width.isFinite, screen.height.isFinite, screen.width > 0, screen.height > 0 else { return nil }
+        var ids = Set(items.map(\.id)), copied: [BCDTouchItem] = []
+        for original in chosen {
+            var item = original
+            repeat { item.id = UUID() } while ids.contains(item.id)
+            ids.insert(item.id); item.locked = false; copied.append(item)
+        }
+        let selected = Set(copied.map(\.id)), origins = Dictionary(uniqueKeysWithValues:copied.map { ($0.id,CGPoint(x:$0.x,y:$0.y)) })
+        let dx: CGFloat = chosen.map(\.x).max()! > 0.9 ? -20 : 20
+        let dy: CGFloat = chosen.map(\.y).max()! > 0.9 ? -20 : 20
+        let result = move(items+copied,selected:selected,origins:origins,anchor:copied[0].id,
+            delta:CGSize(width:dx,height:dy),screen:screen,layoutScale:layoutScale,grid:grid ? 20 : nil)
+        return Copies(items:result.items,selected:selected)
+    }
 }

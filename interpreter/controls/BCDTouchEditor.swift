@@ -52,6 +52,8 @@ struct BCDTouchEditorState: Equatable {
     func setAction(_ id: UUID, _ action: BCDTouchAction)
     func setScale(_ id: UUID, _ scale: Double)
     func setGroupAverageScale(_ ids: Set<UUID>, _ average: Double)
+    func duplicate(_ ids: Set<UUID>)
+    func canDuplicate(_ ids: Set<UUID>) -> Bool
     /// A locked control cannot be moved, resized or removed until it is unlocked.
     func setLocked(_ id: UUID, _ locked: Bool)
     /// build 666 (issue #45): one press holds the control's key or button, the next lets go (BCDTouchItem.latch).
@@ -76,6 +78,8 @@ struct BCDTouchEditorState: Equatable {
 }
 
 extension BCDTouchEditorActions {
+    func duplicate(_ ids: Set<UUID>) {}
+    func canDuplicate(_ ids: Set<UUID>) -> Bool { true }
     func setGridSnap(_ value: Bool) {}
     func setGroupAverageScale(_ ids: Set<UUID>, _ average: Double) {
         ids.forEach { setScale($0, average) }
@@ -178,6 +182,8 @@ struct BCDTouchEditor: View {
             }
             .disabled(editable.isEmpty)
             .opacity(editable.isEmpty ? 0.45 : 1)
+            Button { actions.duplicate(state.selectedIDs) } label: { Label("Duplicate selected",systemImage:"plus.square.on.square") }
+                .disabled(state.items.count + chosen.count > 64)
         }
         .padding(12)
     }
@@ -380,6 +386,9 @@ struct BCDTouchInspector: View {
                     .font(BCDStyle.body(roomy ? 14 : 12)).foregroundStyle(BCDStyle.textSoft).lineLimit(1).minimumScaleFactor(0.7)
             }
             Spacer(minLength: 4)
+            Button { BCDTouchHaptic.tap(); actions.duplicate([item.id]) } label: {
+                Image(systemName:"plus.square.on.square").frame(width:36,height:36)
+            }.accessibilityLabel("Duplicate this control").disabled(!actions.canDuplicate([item.id]))
             Button(role: .destructive) { BCDTouchHaptic.tap(); actions.remove(item.id) } label: {
                 Image(systemName: "trash").font(.system(size: 14, weight: .bold))
                     .foregroundStyle(BCDStyle.alert)

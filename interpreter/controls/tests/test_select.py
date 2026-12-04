@@ -21,4 +21,7 @@ class Selection(unittest.TestCase):
     def test_native_converter(self):
         for name in ['prepare.cc','TCConverter.h','prepare_lief.py','build.sh']:
             self.assertFalse(self.selected(['interpreter/controls/converter/'+name]))
+    def test_native_window_lifecycle(self):
+        for name in ['window_geometry.m','cloud_launch.m']:
+            self.assertFalse(self.selected(['interpreter/controls/'+name]))
 if __name__=='__main__':unittest.main()

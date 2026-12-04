@@ -37,7 +37,8 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                     BCDTouchLayer(items: model.items, screen: screen, layoutScale: model.layoutScale,
                         opacity: model.editing ? 1 : model.opacity, editing: model.editing,
                         selected: model.selected, selectedIDs: model.selectedIDs,
-                        alignmentX: model.alignmentX, alignmentY: model.alignmentY, input: model, arranging: model)
+                        alignmentX: model.alignmentX, alignmentY: model.alignmentY, input: model, arranging: model,
+                        editorGestureGeneration:model.editorGestureGeneration)
                 }
                 if model.visible && model.trackpad && !model.fullScreenTrackpad && !model.editing {
                     let pad = tcPadRect(screen, BCDTouchSafeArea.uiInsets())
@@ -64,6 +65,11 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                             .background(BCDStyle.surface.opacity(0.93), in: Capsule())
                         Spacer()
                     }.frame(maxWidth: .infinity).padding(.top, BCDTouchSafeArea.uiInsets().top + 8)
+                }
+                if let error = model.error, model.editing {
+                    VStack { Spacer(); Text(error).font(BCDStyle.body(13)).foregroundStyle(BCDStyle.alert)
+                        .padding(10).background(BCDStyle.surface,in:RoundedRectangle(cornerRadius:12)) }
+                        .frame(width:screen.width,height:screen.height-18).allowsHitTesting(false)
                 }
                 if model.menu && !model.editing {
                     Color.black.opacity(0.18).onTapGesture { model.menu = false; model.toolbarVisible = false }
@@ -95,10 +101,26 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                         .task { try? await Task.sleep(nanoseconds: 5_000_000_000); showsGestureHint = false }
                 }
             }.frame(width: screen.width, height: screen.height).transaction { $0.animation = nil }
+                .onAppear { model.editorScreen = screen }
+                .onChange(of:screen) { _,size in model.endPinch(cancelled:true); model.editorScreen = size }
         }.ignoresSafeArea().preferredColorScheme(.dark)
         .sheet(isPresented: $model.help, onDismiss: { model.toolbarVisible = false }) { TCControlsLegal() }
         .sheet(isPresented: $model.cloud, onDismiss: { model.toolbarVisible = false }) { TCCloudView() }
         .sheet(isPresented: $model.layoutSettings) { TCLayoutSettings(model: model, sync: model.layoutSync) }
+        .confirmationDialog("Save changes to \(model.layouts.activeName)?",isPresented:$model.choosingSave,titleVisibility:.visible) {
+            Button("Update this saved layout") { model.finishEditing(updateSaved:true) }
+            Button("Save as a new layout…") {
+                model.choosingSave = false
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.35) { model.saveNewAndFinish() }
+            }
+            Button("Use current controls without replacing a layout") { model.finishEditing(updateSaved:false) }
+            Button("Keep editing",role:.cancel) {}
+        }
+        .alert("Save a new layout",isPresented:$model.namingLayout) {
+            TextField("Layout name",text:$model.newLayoutName)
+            Button("Save") { model.confirmLayoutName() }.disabled(!model.canSaveNamedLayout)
+            Button("Cancel",role:.cancel) {}
+        } message: { Text("Choose a unique name. Existing saved layouts are kept.") }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in model.layoutSync.request() }
     }
 }
@@ -199,15 +221,33 @@ private final class TCTouchpadView: UIView {
         menuTap.delaysTouchesBegan = false; menuTap.delaysTouchesEnded = false
         menuTap.cancelsTouchesInView = true; menuTap.delegate = self
         root.addGestureRecognizer(menuTap)
+        let pinch = UIPinchGestureRecognizer(target:self,action:#selector(editorPinch(_:)))
+        pinch.delegate = self; pinch.cancelsTouchesInView = true
+        addGestureRecognizer(pinch)
     }
     required init?(coder: NSCoder) { fatalError() }
     deinit { NotificationCenter.default.removeObserver(self) }
-    @objc private func resign() { TCControlReset(); model.toolbarVisible = false; model.persist() }
+    @objc private func resign() { TCControlReset(); model.endPinch(cancelled:true); model.toolbarVisible = false; model.persist() }
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-        !model.editing && !model.menu && !model.help && !model.cloud && !keyboardField.isFirstResponder
+        if gestureRecognizer is UIPinchGestureRecognizer {
+            guard model.editing, model.items.contains(where:{ model.selectedIDs.contains($0.id) && !$0.locked }) else { return false }
+            model.beginPinch(); return model.pinching
+        }
+        return !model.editing && !model.menu && !model.help && !model.cloud && !keyboardField.isFirstResponder
     }
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool { true }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        !(gestureRecognizer is UIPinchGestureRecognizer || otherGestureRecognizer is UIPinchGestureRecognizer)
+    }
+    @objc private func editorPinch(_ gesture: UIPinchGestureRecognizer) {
+        switch gesture.state {
+        case .began: model.beginPinch()
+        case .changed: model.magnify(Double(gesture.scale))
+        case .ended: model.endPinch()
+        case .cancelled,.failed: model.endPinch(cancelled:true)
+        default: break
+        }
+    }
     @objc private func threeFingerTap(_ gesture: UITapGestureRecognizer) {
         if gesture.state == .ended { model.toggleToolbar() }
     }
@@ -270,7 +310,9 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
             guard model.editing, let id = model.selected else { return 0 }
             model.move(id, x: min(max(x, 0.03), 0.97), y: min(max(y, 0.03), 0.97))
         case 8: guard model.editing else { return 0 }; model.revert()
-        case 9: guard model.editing else { return 0 }; model.saveAsNewLayout()
+        case 9:
+            guard model.editing else { return 0 }
+            model.saveAsNewLayout(); model.confirmLayoutName()
         case 10: model.send(.key(Int32((x * 255).rounded()), down: y >= 0.5))
         case 11: TCControlMouse(x >= 0.5 ? 1 : 0, y >= 0.5 ? 1 : 0)
         case 12: TCControlMove((x - 0.5) * 400, (y - 0.5) * 400)
