@@ -21,7 +21,7 @@ xcrun clang -target aarch64-none-elf -c "$source_dir/../runtime/trampoline.s" -o
 xcrun --sdk iphoneos swiftc -target arm64-apple-ios17.0 -sdk "$sdk" -swift-version 5 -O \
     -emit-library -module-name TCControls -import-objc-header "$source_dir/TCControlsBridge.h" \
     "$source_dir"/*.swift "$source_dir"/steam/*.swift "$out/chunk-ios/libTCSteamChunk.a" "$out/converter-ios/libTCConverter.a" \
-    -Xlinker -load_hidden -Xlinker "$out/converter-ios/dependency/iOS-arm64/lib/libLIEF.a" -lc++ -lz -llzma -Xlinker -undefined -Xlinker dynamic_lookup \
+    -Xlinker -load_hidden -Xlinker "$out/converter-ios/libLIEF-private.a" -lc++ -lz -llzma -Xlinker -undefined -Xlinker dynamic_lookup \
     -Xlinker -install_name -Xlinker @rpath/TCControls.framework/TCControls -o "$fw/TCControls"
 cat > "$fw/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -30,7 +30,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>150</string>
+<key>CFBundleVersion</key><string>151</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -41,6 +41,9 @@ cmp "$source_dir/steam/LICENSE-Zstandard.txt" "$out/chunk-ios/dependency/zstd-1.
 cp "$source_dir/steam/LICENSE-Zstandard.txt" "$fw/"
 cp "$out/chunk-ios/dependency/zstd-1.6.0.tar.gz" "$fw/Zstandard-source.tar.gz"
 cp "$out/converter-ios/dependency/LIEF-source.tar.gz" "$out/converter-ios/dependency/LICENSES-LIEF.txt" "$out/converter-ios/dependency/LIEF-provenance.json" "$fw/"
+cp "$out/converter-ios/dependency/logging-patch/logging.cpp" "$fw/LIEF-logging-patch.cpp"
+cp "$out/converter-ios/dependency/logging-patch/source-patch.json" "$fw/LIEF-logging-source-patch.json"
+cp "$out/converter-ios/libLIEF-private.json" "$fw/LIEF-logging-object-patch.json"
 xcrun lipo "$fw/TCControls" -verify_arch arm64
 xcrun vtool -show-build "$fw/TCControls" | grep -i 'platform IOS'
 xcrun nm -gUj "$fw/TCControls" | grep -Fx _TCInstallTouchControls

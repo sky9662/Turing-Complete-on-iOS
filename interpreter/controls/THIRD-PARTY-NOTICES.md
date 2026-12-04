@@ -1187,3 +1187,7 @@ See https://github.com/lief-project/LIEF/tree/1.0.0 . The framework includes
 LICENSES-LIEF.txt with upstream and vendored notices, LIEF-source.tar.gz with
 the exact corresponding source including vendored archives, and provenance.
 This library processes native files as data; it does not load or execute them.
+Modified by sky9662 on 2026-12-04: rebuild only upstream logging.cpp with a null
+default sink instead of the default iOS /tmp/lief.log file. All other SDK objects
+remain byte-identical. LIEF-logging-patch.cpp and source/object patch hashes are
+bundled; converter/patch_logging.py contains the corresponding build recipe.

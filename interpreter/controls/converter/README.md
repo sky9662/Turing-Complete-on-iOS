@@ -14,6 +14,16 @@ upstream notices, including vendored dependency notices omitted by the binary
 SDK. Apache-2.0 and upstream component licenses are retained. No game or account
 data belongs in the repository, dependency archives or CI.
 
+The SDK's original iOS default logger tries /tmp/lief.log even when the first
+operation is disable()/set_logger(). That default sink aborts on a stock device's
+denied file access. patch_logging.py rebuilds only the exact upstream logging
+translation unit, using the pinned spdlog headers and original compile options,
+with a null default sink on all platforms. Explicit set_path is unchanged.
+The archive replacement is selected by its defined symbol, not its potentially
+duplicated member name; every other SDK object must remain byte-identical.
+The generated source and original/patched hashes are included in the framework.
+No filesystem permission or platform security behavior is altered.
+
 Inputs and outputs are bounded; output ownership is explicit and errors clear
 the result. Load-command/section protections, hook alignment and static branch
 ranges are checked, with unchanged original text except the planned entries and
