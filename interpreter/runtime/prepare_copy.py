@@ -56,12 +56,25 @@ def payload(path):
     text = obj.get_section('.text')
     if text is None or list(obj.relocations): raise ValueError('trampoline must have no unresolved relocations')
     offsets = {}
-    for name in HOOKS.values():
-        for suffix in ('', '_resolve', '_exit'):
+    for name in [*HOOKS.values(), 'bootstrap']:
+        for suffix in ('', '_resolve', '_exit', *(['_displaced', '_continue'] if name == 'bootstrap' else [])):
             symbol = obj.get_symbol('_tci_' + name + suffix)
-            if symbol is None: raise ValueError('missing independent trampoline symbol')
+            if symbol is None or symbol.value % 4 or symbol.value > len(text.content)-4: raise ValueError('missing/out-of-bounds independent trampoline symbol')
             offsets[name + suffix] = symbol.value
     return bytes(text.content), offsets
+
+
+def safe_main_prologue(instruction):
+    # Only stack adjustment/store instructions independently exercised by the
+    # native fixture. No PC-relative instruction, PAC/BTI change or unknown ABI.
+    if instruction & 0xffc003ff == 0xd10003ff:
+        amount = (instruction >> 10) & 0xfff
+        return amount > 0 and amount % 16 == 0
+    if instruction & 0xffc003e0 == 0xa98003e0:
+        immediate = (instruction >> 15) & 127
+        if immediate & 64: immediate -= 128
+        return immediate < 0 and (immediate * 8) % 16 == 0
+    return False
 
 
 def align_thread_stack_requests(binary, text, expected_text):
@@ -142,6 +155,25 @@ def prepare(source, output, report, trampoline):
             pos = offsets[name + suffix]
             expected_adapter[pos:pos + 4] = call
         hooks.append(symbol)
+    main_patched = False
+    if b.header.file_type == lief.MachO.Header.FILE_TYPE.EXECUTE:
+        main = b.get_symbol('_main'); segment = b.get_segment('__TEXT')
+        if main is None or segment is None or segment.file_offset != 0 or not b.has_main_command or main.value != segment.virtual_address + b.main_command.entrypoint:
+            raise ValueError('main must match the normal LC_MAIN entry')
+        address=main.value; offset=address-text_section.virtual_address
+        if offset < 0 or offset+4 > len(modified_text) or address % 4 or any(b.get_symbol(s).value == address for s in HOOKS):
+            raise ValueError('invalid/overlapping main entry')
+        displaced=struct.unpack_from('<I',text_before,offset)[0]
+        if not safe_main_prologue(displaced): raise ValueError('unsupported first main instruction')
+        patch=branch(address,added.virtual_address+offsets['bootstrap'])
+        b.patch_address(address,list(patch));modified_text[offset:offset+4]=patch
+        for suffix,target in (('_resolve',legacy_stub),('_exit',exit_stub),('_continue',address+4)):
+            pos=offsets['bootstrap'+suffix]
+            patch=branch(added.virtual_address+pos,target,suffix!='_continue')
+            b.patch_address(added.virtual_address+pos,list(patch));expected_adapter[pos:pos+4]=patch
+        pos=offsets['bootstrap_displaced'];patch=struct.pack('<I',displaced)
+        b.patch_address(added.virtual_address+pos,list(patch));expected_adapter[pos:pos+4]=patch
+        main_patched=True
     stack_requests = align_thread_stack_requests(b, text_section, modified_text)
     # The obsolete platform API is not stubbed. Its import slot now performs
     # real dlsym resolution for the static adapter, with a two-argument ABI.
@@ -174,7 +206,8 @@ def prepare(source, output, report, trampoline):
         if not any(library.name == LIBRARY for library in result.libraries): raise ValueError('bridge dependency lost')
         if hashlib.sha256(source.read_bytes()).hexdigest() != before: raise ValueError('source changed')
         record = {'source_sha256': before, 'output_sha256': hashlib.sha256(output.read_bytes()).hexdigest(),
-                  'redirected_wrappers': hooks, 'original_text_patch_span_bytes': 20 + 4 * stack_requests,
+                  'redirected_wrappers': hooks, 'original_text_patch_span_bytes': 20 + 4 * stack_requests + 4 * main_patched,
+                  'pre_main_bootstrap': main_patched,
                   'page_aligned_thread_stack_requests': stack_requests,
                   'legacy_import': 'replaced by real dlsym resolution', 'signature': 'unsigned; valid local signing required',
                   'runtime_verified': False, 'platform': inspect(output.read_bytes())['platforms']}

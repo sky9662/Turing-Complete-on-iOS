@@ -98,7 +98,16 @@ _tci_\name\()_resolve:
     ldp x28, x29, [sp, #224]
     ldr x30, [sp, #240]
     add sp, sp, #800
+    .if \operation == 5
+.globl _tci_bootstrap_displaced
+_tci_bootstrap_displaced:
+    .word 0xd503201f // Validated, non-PC-relative first main instruction.
+.globl _tci_bootstrap_continue
+_tci_bootstrap_continue:
+    .word 0x14000000 // Static branch to main + 4, bound by the file converter.
+    .else
     ret
+    .endif
 3:
     mov w0, #70
 .globl _tci_\name\()_exit
@@ -114,3 +123,4 @@ TCI_STUB persistent, 1
 TCI_STUB transition, 2
 TCI_STUB invoke, 3
 TCI_STUB free, 4
+TCI_STUB bootstrap, 5

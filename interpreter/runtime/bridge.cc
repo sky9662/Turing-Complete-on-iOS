@@ -311,6 +311,13 @@ void invoke(TCIFrame &frame) {
 
 extern "C" __attribute__((visibility("default"))) int TCIEnter(TCIFrame *frame, uint32_t operation, uint64_t owner) {
     if (!frame) return 1;
+    if (operation == TCIBootstrap) {
+        // Normal statically signed app lifecycle, before original main. Do not
+        // retain the interpreter registry lock across a UIKit run-loop yield.
+        if (!owner || frame->original_sp % 16) return 1;
+        auto bootstrap = reinterpret_cast<int (*)()>(dlsym(RTLD_DEFAULT,"TCCloudBootstrap"));
+        return bootstrap ? bootstrap() : 1;
+    }
     bool thread_exit = false;
     void *thread_exit_value = nullptr;
     try {

@@ -23,7 +23,17 @@ uint64_t wrap_clock_gettime() {
     if (clock_gettime(CLOCK_REALTIME,&value)!=0) std::abort();
     return static_cast<uint64_t>(value.tv_sec)*UINT64_C(1000000000)+value.tv_nsec;
 }
-int main() {
+static unsigned bootCalls;
+static bool mainEntered;
+extern "C" __attribute__((visibility("default"))) int TCCloudBootstrap() {
+    if(mainEntered || bootCalls) std::abort();
+    if(std::getenv("TC_BOOTSTRAP_REJECT"))return 1;
+    bootCalls++;return 0;
+}
+int main(int argc,char **argv,char **envp) {
+    if(bootCalls!=1 || mainEntered || argc<1 || !argv || !argv[0] || !envp) return 1;
+    mainEntered=true;
+    std::puts("PASS: statically signed bootstrap precedes original main and preserves its argument ABI");
     // A real pre-existing dlsym import exercises the adapter rename collision.
     // Both the original import and renamed legacy slot must remain valid.
     if (dlsym(RTLD_DEFAULT,"TCIEnter")==nullptr) return 1;

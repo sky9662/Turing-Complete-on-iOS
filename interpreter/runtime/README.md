@@ -219,3 +219,22 @@ These tests do not establish compatibility with any commercial game.
 fixtures. It is not selected for the default framework. Its native permission
 operations never accept executable flags; the sparse framework's import audit
 also rejects mprotect, Mach protection and JIT-write APIs.
+
+## Static application bootstrap before original main
+
+The executable converter requires `_main` to match LC_MAIN and recognizes only
+an ordinary, non-PC-relative SP subtraction or pre-indexed integer stack-pair
+store as its first instruction. It redirects that instruction to a preassembled
+entry in the existing signed adapter, saves the complete native entry frame,
+calls the normal `TCCloudBootstrap` lifecycle entry through `TCIEnter`, restores
+the frame, executes the displaced stack instruction and branches to main + 4.
+Unknown instructions, PAC/BTI prologues, mismatched entries and missing lifecycle
+callbacks are rejected. The original LC_MAIN and all remaining main instructions
+stay unchanged. Dylib wrappers do not receive a main hook.
+
+The callback runs after normal image initialization and before original main,
+with no interpreter registry lock held across UIKit's existing fiber/run loop.
+No code is generated or modified at runtime, downloaded code is not dlopened,
+and normal signing remains mandatory. The independent native fixture requires
+the callback before main, checks main arguments and normal return, compares both
+converters byte for byte, and requires exit 70 when bootstrap refuses to resume.

@@ -263,3 +263,12 @@ The app-local USB test hook can display the panel, begin/cancel a normal QR
 challenge and request a read-only comparison. A separately opted-in development
 launch can download from one unambiguous audited root as described above. It
 cannot confirm UI dialogs, upload files, or operate other apps.
+
+
+The real-device build160 missing-progress negative test still failed: even its
+first main-stack sharedApplication call occurred after the game had cached the
+missing progress. The full original app-local snapshot was restored and verified;
+no Cloud upload was performed. Build161 therefore adds an explicit static
+pre-main lifecycle adapter. Native ordering/ABI tests and an actual missing-file
+cold-start test are required; the application-setup callback alone is not proof
+that game progress was synchronized before it was read.

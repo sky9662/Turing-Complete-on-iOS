@@ -70,6 +70,7 @@ xcrun --sdk macosx clang -target "$native_geometry" -fobjc-arc -O2 -Wall -Wextra
 "$out/cloud-launch-test" "$out/cloud-launch-test.dylib"
 "$out/cloud-launch-test" "$out/cloud-launch-test.dylib" early
 "$out/cloud-launch-test" "$out/cloud-launch-test.dylib" shared
+"$out/cloud-launch-test" "$out/cloud-launch-test.dylib" bootstrap
 # Test the core, including rejected control transfers and bounded loops.
 xcrun --sdk macosx clang++ -target arm64-apple-macos14.0 "${flags[@]}" -DTCI_TEST -DTCI_INSTRUCTION_BUDGET=1000000 "$repo/interpreter/runtime/bridge.cc" "$repo/interpreter/runtime/test_bridge.cc" "$libraries/macosx/libvixl.a" -Wl,-export_dynamic -o "$out/core-test"
 "$out/core-test"
@@ -98,9 +99,11 @@ codesign --force --sign - "$fixture/Frameworks/TCI.framework/TCI"
 codesign --force --sign - "$fixture/patched"
 codesign --verify --strict "$fixture/patched"
 "$fixture/patched"
+if TC_BOOTSTRAP_REJECT=1 "$fixture/patched"; then exit 1; else test "$?" -eq 70; fi
 codesign --force --sign - "$fixture/cpp-patched"
 codesign --verify --strict "$fixture/cpp-patched"
 "$fixture/cpp-patched"
+if TC_BOOTSTRAP_REJECT=1 "$fixture/cpp-patched"; then exit 1; else test "$?" -eq 70; fi
 kit="$out/TCIRuntimeKit"
 mkdir -p "$kit"
 cp -R "$out/iphoneos/TCI.framework" "$kit/"

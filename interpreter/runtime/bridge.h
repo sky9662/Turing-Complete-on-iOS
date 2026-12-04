@@ -12,7 +12,7 @@ typedef struct {
     uint64_t fpcr, fpsr, original_sp, reserved;
 } TCIFrame;
 
-enum TCIOperation { TCIAllocate, TCIPersistent, TCITransition, TCIInvoke, TCIFree };
+enum TCIOperation { TCIAllocate, TCIPersistent, TCITransition, TCIInvoke, TCIFree, TCIBootstrap };
 #ifdef __cplusplus
 extern "C" {
 #endif

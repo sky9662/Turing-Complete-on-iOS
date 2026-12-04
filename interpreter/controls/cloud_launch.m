@@ -21,13 +21,14 @@ static BOOL (*previousPolicy)(id,SEL,NSInteger);
 static void (*previousAppFinish)(id,SEL);
 static id (*previousShared)(id,SEL);
 static NSUInteger sharedChecks;
+static BOOL preMainBootstrap;
 static double gateTime, releaseTime;
 static BOOL originalReturned;
 static void TCLaunchRecord(void) {
     if(![NSProcessInfo.processInfo.environment[@"TCI_LOCAL_CONTROL"] isEqualToString:@"1"])return;
     NSDictionary *record=@{@"schema":@1,@"waiting":@(waiting),@"release_requested":@(finished),
         @"original_returned":@(originalReturned),@"early_event_pump":@(earlyEvents),@"shared_checks":@(sharedChecks),
-        @"main_range_known":@(TCGameMainRangeKnown()),@"gate_uptime":@(gateTime),@"release_uptime":@(releaseTime)};
+        @"main_range_known":@(TCGameMainRangeKnown()),@"pre_main_bootstrap":@(preMainBootstrap),@"gate_uptime":@(gateTime),@"release_uptime":@(releaseTime)};
     NSData *data=[NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingSortedKeys error:NULL];
     NSURL *documents=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     if(data&&documents)[data writeToURL:[documents URLByAppendingPathComponent:@"TCI-launch-barrier.json"] options:NSDataWritingAtomic error:NULL];
@@ -75,6 +76,17 @@ static id TCSharedApplication(id cls,SEL selector) {
         if(TCGameMainOnStack())TCStartEarlyEvents(app);
     }
     return app;
+}
+int TCCloudBootstrap(void) {
+    // Reached only by the preassembled, normally signed main-entry adapter.
+    // UIKit is never entered by an image initializer or an Objective-C +load.
+    if(!NSThread.isMainThread||preMainBootstrap||earlyEvents||finished||launchScene||!previousShared)return 1;
+    preMainBootstrap=YES;
+    Class cls=objc_getClass("NSApplication");
+    id app=previousShared(cls,NSSelectorFromString(@"sharedApplication"));
+    if(!app)return 1;
+    TCStartEarlyEvents(app);
+    return finished&&!waiting&&originalReturned ? 0 : 1;
 }
 #if TCI_LAUNCH_TEST
 static BOOL loaderHadMain;

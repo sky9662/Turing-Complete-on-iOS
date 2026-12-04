@@ -224,6 +224,9 @@ static Bytes prepare(const Bytes& raw,const Bytes& object) {
       auto* s=elf->get_symbol("_tci_"+name+suffix);require(s && s->value()%4==0 && code.size()>=4 && s->value()<=code.size()-4);offsets[name+suffix]=s->value();
     }
   }
+  for(const auto& suffix:{std::string(""),std::string("_resolve"),std::string("_exit"),std::string("_displaced"),std::string("_continue")}) {
+    auto* s=elf->get_symbol("_tci_bootstrap"+suffix);require(s && s->value()%4==0 && code.size()>=4 && s->value()<=code.size()-4);offsets["bootstrap"+suffix]=s->value();
+  }
   b->remove_signature();
   auto sec=M::Section::create("__tci",code);sec->alignment(2);
   sec->add(M::Section::FLAGS::SOME_INSTRUCTIONS);sec->add(M::Section::FLAGS::PURE_INSTRUCTIONS);
@@ -242,6 +245,24 @@ static Bytes prepare(const Bytes& raw,const Bytes& object) {
       const auto pos=offsets.at(name+suffix);const auto call=branch(added->virtual_address()+pos,target,true);
       b->patch_address(added->virtual_address()+pos,call);std::copy(call.begin(),call.end(),expectedCode.begin()+pos);
     }
+  }
+  if(b->header().file_type()==M::Header::FILE_TYPE::EXECUTE) {
+    auto* main=b->get_symbol("_main");auto* textSegment=b->get_segment("__TEXT");
+    require(main && textSegment && textSegment->file_offset()==0 && b->has_main_command() && main->value()==textSegment->virtual_address()+b->main_command()->entrypoint());
+    const auto address=main->value();require(address>=originalText->virtual_address() && address%4==0);
+    const auto offset=address-originalText->virtual_address();require(offset<=before.size() && before.size()-offset>=4);
+    for(const auto& [symbol,name]:hooks){(void)name;require(b->get_symbol(symbol)->value()!=address);}
+    const auto displaced=word(before,offset);bool safe=false;
+    if((displaced&0xffc003ff)==0xd10003ff) {const auto amount=(displaced>>10)&0xfff;safe=amount>0 && amount%16==0;}
+    if((displaced&0xffc003e0)==0xa98003e0) {int immediate=(displaced>>15)&127;if(immediate&64)immediate-=128;safe=immediate<0 && (immediate*8)%16==0;}
+    require(safe);
+    const auto patch=branch(address,added->virtual_address()+offsets.at("bootstrap"));b->patch_address(address,patch);std::copy(patch.begin(),patch.end(),expectedText.begin()+offset);
+    for(const auto& [suffix,target]:std::map<std::string,uint64_t>{{"_resolve",legacy},{"_exit",exit},{"_continue",address+4}}) {
+      const auto pos=offsets.at("bootstrap"+suffix);const auto call=branch(added->virtual_address()+pos,target,suffix!="_continue");
+      b->patch_address(added->virtual_address()+pos,call);std::copy(call.begin(),call.end(),expectedCode.begin()+pos);
+    }
+    const auto pos=offsets.at("bootstrap_displaced");Bytes original(4);put(original,0,displaced,4);
+    b->patch_address(added->virtual_address()+pos,original);std::copy(original.begin(),original.end(),expectedCode.begin()+pos);
   }
   if(b->get_symbol("_pthread_attr_setstacksize")) {
     const auto target=stub(*b,"_pthread_attr_setstacksize");size_t count=0;

@@ -67,9 +67,13 @@ int main(int argc,char **argv) {
             CFRunLoopTimerRef timer=CFRunLoopTimerCreateWithHandler(NULL,CFAbsoluteTimeGetCurrent()+0.01,0,0,0,^(CFRunLoopTimerRef t){(void)t;if(!resumeCloud)abort();resumeCloud(resumeContext);});
             CFRunLoopAddTimer(CFRunLoopGetMain(),timer,kCFRunLoopCommonModes);CFRelease(timer);
             BOOL shared=!strcmp(argv[2],"shared");
-            NSApplication *app=shared?[NSApplication sharedApplication]:[NSApplication new];
-            if(!shared)check([app setActivationPolicy:0]);
-            check(launches==1&&begins==1&&earlyPolls==1&&policyCalls==(shared?0:1));
+            BOOL bootstrap=!strcmp(argv[2],"bootstrap");
+            int (*boot)(void)=dlsym(library,"TCCloudBootstrap");
+            NSApplication *app;
+            if(bootstrap){check(boot && boot()==0);check(boot()!=0);app=[NSApplication sharedApplication];}
+            else app=shared?[NSApplication sharedApplication]:[NSApplication new];
+            if(!shared&&!bootstrap)check([app setActivationPolicy:0]);
+            check(launches==1&&begins==1&&earlyPolls==1&&policyCalls==((shared||bootstrap)?0:1));
             [app finishLaunching];check([app setActivationPolicy:0]);check(earlyPolls==1&&launches==1);
             printf("Cloud early setup: %u synchronous startup ordering and once-only event-peek checks PASS\n",checks);
             return 0;

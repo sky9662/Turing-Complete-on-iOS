@@ -36,6 +36,23 @@ int main(int argc,char** argv) {
   for(size_t n:{size_t(32),size_t(64),size_t(128)}) if(n<input.size()) reject(input.data(),n,adapter.data(),adapter.size());
   auto invalid=input;invalid[0]^=0xff;reject(invalid.data(),invalid.size(),adapter.data(),adapter.size());
   invalid=input;invalid[8]=2;reject(invalid.data(),invalid.size(),adapter.data(),adapter.size());
+  // Independent executable: unknown/PC-relative first-main instructions and
+  // a mismatched LC_MAIN stop conversion, preserving the input.
+  auto le32=[&](size_t p){check(p+4<=input.size());return uint32_t(input[p])|uint32_t(input[p+1])<<8|uint32_t(input[p+2])<<16|uint32_t(input[p+3])<<24;};
+  size_t command=32;bool mainTested=false;
+  for(uint32_t i=0;i<le32(16);i++) {
+    const auto kind=le32(command),size=le32(command+4);check(size>=8 && command+size<=input.size());
+    if(kind==0x80000028) {
+      const uint64_t entry=uint64_t(le32(command+8))|uint64_t(le32(command+12))<<32;check(entry+4<=input.size());
+      for(uint32_t op:{0x14000000u,0x10000000u,0xd503237fu,0xd503245fu}) {
+        invalid=input;for(size_t j=0;j<4;j++)invalid[entry+j]=uint8_t(op>>(j*8));
+        reject(invalid.data(),invalid.size(),adapter.data(),adapter.size());
+      }
+      invalid=input;invalid[command+8]^=4;reject(invalid.data(),invalid.size(),adapter.data(),adapter.size());mainTested=true;
+    }
+    command+=size;
+  }
+  check(mainTested);
   auto badAdapter=adapter;badAdapter[0]^=0xff;reject(input.data(),input.size(),badAdapter.data(),badAdapter.size());
   // Own ELF fixture: corrupt a symbol value to UINT64_MAX. It must be rejected
   // before any range arithmetic or indexing of the adapter bytes.
