@@ -117,4 +117,21 @@ invalid = pending; invalid.incoming[0].size = TCCloudStore.maxFile + 1
 rejects("file bound") { try TCCloudStore.validate(invalid) }
 invalid = pending; invalid.incoming[0].path = "settings.txt"
 rejects("settings in manifest") { try TCCloudStore.validate(invalid) }
+let orderedProgress=Data("\"fixture_a\",true,\"Default\",\n\"fixture_b\",false,\"Custom\",\n".utf8)
+let reorderedProgress=Data("\"fixture_b\",false,\"Custom\",\r\n\"fixture_a\",true,\"Default\",\r\n".utf8)
+try check(TCProgressRows.equivalent(orderedProgress,reorderedProgress),"record order and CRLF preserve the same progress")
+try check(!TCProgressRows.equivalent(orderedProgress,Data("\"fixture_a\",false,\"Default\",\n\"fixture_b\",false,\"Custom\",\n".utf8)),"changed completion is a real conflict")
+try check(!TCProgressRows.equivalent(orderedProgress,Data("\"fixture_a\",true,\"Other\",\n\"fixture_b\",false,\"Custom\",\n".utf8)),"profile changes remain conflicts")
+for invalid in ["\"fixture_a\",true,\"Default\",\n\"fixture_a\",false,\"Other\",\n",
+                "\"fixture_a\",true,\"Default\",\n\n", "unknown format", "\"../fixture\",true,\"Default\",\n",
+                "\"fixture_a\",true,\"Escaped\\\"name\",\n"] {
+    try check(!TCProgressRows.equivalent(Data(invalid.utf8),Data(invalid.utf8)),"unknown or ambiguous progress falls back to byte comparison")
+}
+try check(!TCProgressRows.equivalent(orderedProgress,Data("\"fixture_a\",true,\"Default\",\n".utf8)),"missing records remain conflicts")
+try check(!TCProgressRows.equivalent(Data([0xff]),Data([0xff])),"invalid UTF8 is not normalized")
+try check(!TCProgressRows.equivalent(Data(repeating:0,count:1024*1024+1),orderedProgress),"normalization has a bounded file size")
+let tooManyProgress=Data((0..<2049).map { "\"fixture_\($0)\",true,\"Default\",\n" }.joined().utf8)
+try check(!TCProgressRows.equivalent(tooManyProgress,tooManyProgress),"normalization has a bounded record count")
+try check(TCProgressRows.equivalent(Data("\"fixture_a\",true,\"個人配置\",\n".utf8),Data("\"fixture_a\",true,\"個人配置\",\r\n".utf8)),"recognized Unicode profile preserves its exact row")
+try check(!TCProgressRows.equivalent(Data("\"fixture_a\",true,\"Café\",\n".utf8),Data("\"fixture_a\",true,\"Cafe\u{301}\",\n".utf8)),"profile payload bytes are not silently Unicode-normalized")
 print("Cloud store: \(checks) mapping, backup, staging, conflict, integrity and interrupted-swap checks PASS")

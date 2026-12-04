@@ -13,11 +13,15 @@ struct TCCloudRow: Identifiable {
     var path: String
     var local: Data?
     var remote: SteamCloudFile?
-    var same: Bool {
-        guard let local, let remote else { return false }
-        return Data(Insecure.SHA1.hash(data: local)) == remote.sha
+    var sameProgress = false
+    var sameBytes: Bool {
+        guard let local,let remote else { return false }
+        return Data(Insecure.SHA1.hash(data:local)) == remote.sha
     }
-    var description: String { same ? "Identical" : local == nil ? "Only in Steam Cloud" : remote == nil ? "Only on this device" : "Different — choose which copy to keep" }
+    var same: Bool {
+        sameBytes || sameProgress
+    }
+    var description: String { sameBytes ? "Identical" : sameProgress ? "Same progress" : local == nil ? "Only in Steam Cloud" : remote == nil ? "Only on this device" : "Different — choose which copy to keep" }
 }
 
 enum TCCloudDirection: String, CaseIterable, Identifiable {
@@ -237,9 +241,22 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
                 }
                 if choices.count == 1 { selectedRoot = choices[0] }
                 guard choices.contains(selectedRoot) else { audited = nil; message = choices.isEmpty ? "No supported cloud save folder was found. No supported save path was returned by Steam. Your saves are preserved." : "This game has cloud saves for several platforms. Choose one folder and compare again."; await session.disconnectGracefully(); return }
-                rows = try mapped(remote, local, root: selectedRoot); audited = remote
+                var compared = try mapped(remote,local,root:selectedRoot)
+                var inspectedOrder = false
+                for i in compared.indices where compared[i].path == "levels.txt" && !compared[i].sameBytes {
+                    if let here=compared[i].local,let there=compared[i].remote {
+                        let downloaded=try await fetch(there)
+                        compared[i].sameProgress=TCProgressRows.equivalent(here,downloaded);inspectedOrder=true
+                    }
+                }
+                if inspectedOrder {
+                    try await current(remote)
+                    guard try TCCloudStore.capture(Self.game) == local else { throw TCCloudError.invalid("Local progress changed during comparison. Compare again.") }
+                }
+                rows=compared;audited=remote
                 let different = rows.filter { !$0.same }.count
-                message = different == 0 ? "The selected progress files match Steam Cloud." : "\(different) files differ. Choose which copy to use. Both sides are backed up before replacement."
+                let countText=different == 1 ? "1 file differs" : "\(different) files differ"
+                message = different == 0 ? "The selected progress matches Steam Cloud." : countText+". Choose which copy to use. Both sides are backed up before replacement."
                 if pending { message += " A downloaded update is waiting for the next full app launch." }
             } catch { audited = nil; message = friendly(error) }
             await session.disconnectGracefully()

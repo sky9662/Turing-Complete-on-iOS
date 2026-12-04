@@ -87,6 +87,15 @@ An entirely empty cloud and empty local progress require no transfer. Initial
 upload of existing local progress without a verified remote save root is held.
 There is no deletion propagation or automatic background upload in this version.
 
+For recognized levels.txt records, row order and CRLF alone do not represent
+a progress conflict. A differing cloud file is downloaded through the same
+SHA-1-verified transport, compared as unique keyed records and followed by a
+fresh remote/local consistency check. Completion/profile changes, missing
+records, duplicate keys and unknown formats retain the ordinary byte/hash
+comparison. Download/application/upload integrity checks are unchanged. This
+avoids repeatedly asking to replace progress merely because the game serialized
+its table in another order; no remote write is needed for that comparison.
+
 ## Content primitives
 
 `SteamContentInstall` downloads into a separate app-private staging tree. Two

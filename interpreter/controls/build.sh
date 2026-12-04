@@ -30,7 +30,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>158</string>
+<key>CFBundleVersion</key><string>159</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -70,7 +70,7 @@ xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror "$source_dir/tests/input
 "$out/input-state-test"
 xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined "$source_dir/steam/SecureInstallTree.c" "$source_dir/tests/secure_tree.c" -o "$out/secure-tree-test"
 "$out/secure-tree-test"
-xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/steam/TCCloudStore.swift" "$source_dir/tests/cloud/main.swift" -o "$out/cloud-store-test"
+xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/steam/TCCloudStore.swift" "$source_dir/steam/TCProgressRows.swift" "$source_dir/tests/cloud/main.swift" -o "$out/cloud-store-test"
 "$out/cloud-store-test" "$out/cloud-test-data"
 # Compile the real CM/auth/Cloud transport on the host too, with offline wire
 # fixtures. No Keychain item, Steam account or live network request is used.
