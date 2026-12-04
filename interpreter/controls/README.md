@@ -150,3 +150,13 @@ Host fixtures cover three named profiles, independent and conflicting edits,
 deletions, stable repeats, capacity/version rejection, coordinated file writes,
 the previous-copy backup and preservation of unrelated/corrupt files. Real
 iCloud propagation still needs two devices with the folder explicitly selected.
+
+
+Pointer acceleration is an optional per-device setting below Pointer speed. Zero
+keeps the existing linear motion. It applies the same bounded, speed-based gain
+to both axes of one-finger relative motion in the small and full-screen trackpads.
+Scrolling and raw finger travel for click/hold recognition are unchanged. Finger
+rebasing, cancellation and invalid or paused timestamps cannot carry an old gain
+into a new stroke. Existing v1 documents omit the optional setting and retain
+linear motion; invalid/non-finite settings are rejected before replacing a file.
+Saved control profiles and their iCloud library do not include local pointer gain.

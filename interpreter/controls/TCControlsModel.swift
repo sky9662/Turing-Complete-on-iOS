@@ -14,6 +14,7 @@ import Foundation
     @Published var opacity = 0.7
     @Published var layoutScale = 1.0
     @Published var sensitivity = 1.0
+    @Published var acceleration = 0.0
     @Published var trackpad = true
     @Published var fullScreenTrackpad = false
     @Published var toolbarVisible = false
@@ -55,6 +56,7 @@ import Foundation
                 items = doc.items; profiles = doc.profiles; layouts.activeID = doc.activeID
                 visible = doc.visible; opacity = doc.opacity; layoutScale = doc.layoutScale
                 sensitivity = doc.sensitivity; trackpad = doc.trackpad; baseline = items
+                acceleration = doc.acceleration ?? 0
                 fullScreenTrackpad = doc.fullScreenTrackpad ?? false; gridSnap = doc.gridSnap ?? false
             } catch {
                 layouts.readOnly = true
@@ -176,6 +178,7 @@ import Foundation
     func setOpacity(_ value: Double) { opacity = min(max(value, 0.15), 1); persist() }
     func setLayoutScale(_ value: Double) { TCControlReset(); layoutScale = min(max(value, 0.5), 2); persist() }
     func setSensitivity(_ value: Double) { sensitivity = min(max(value, 0.25), 3); persist() }
+    func setAcceleration(_ value: Double) { guard value.isFinite else { return };acceleration=min(max(value,0),1);persist() }
     func setGridSnap(_ value: Bool) { gridSnap = value; if !editing { persist() } }
     @discardableResult func toggleToolbar() -> Bool {
         guard !editing, !menu, !help, !cloud, !layoutSettings else { return false }
@@ -292,7 +295,7 @@ import Foundation
         guard !layouts.readOnly else { return false }
         let doc = TCLayoutDocument(items: items, profiles: profiles, activeID: layouts.activeID ?? "",
             visible: visible, opacity: opacity, layoutScale: layoutScale, sensitivity: sensitivity, trackpad: trackpad,
-            fullScreenTrackpad: fullScreenTrackpad, gridSnap: gridSnap)
+            fullScreenTrackpad: fullScreenTrackpad, gridSnap: gridSnap, acceleration: acceleration)
         do { try TCLayoutStore.write(doc, to: url); error = nil; layoutSync.request(); return true }
         catch { self.error = "Controls could not be saved. Your previous configuration is preserved."; return false }
     }

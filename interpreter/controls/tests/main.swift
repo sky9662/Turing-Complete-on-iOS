@@ -276,4 +276,41 @@ for (name,library,table,legacy) in [
 ] {
     check(!TCBindingLookup.loaderProvided(name:name,library:library,table:table,legacy:legacy),"loader recognition does not excuse ordinary, wrong-provider or unsupported imports")
 }
+func stroke(_ strength:Double,_ time:Double,_ point:CGPoint=CGPoint(x:40,y:-20)) -> TCPadEvent {
+    var output:[TCPadEvent]=[]
+    let input=TCTouchpadLogic { output.append($0) };input.acceleration=strength
+    input.update([.zero],time:0);input.update([point],time:time)
+    precondition(output.count==1);return output[0]
+}
+check(stroke(0,0.01) == .move(40,-20),"acceleration off preserves exact existing deltas")
+if case let .move(sx,sy)=stroke(1,0.1),case let .move(fx,fy)=stroke(1,0.01) {
+    check(fx>sx && sx>=40 && fx<=120,"fast stroke gains more than slow and gain is bounded")
+    check(fy == -fx/2 && sy == -sx/2,"acceleration preserves motion direction and axis ratio")
+} else { preconditionFailure("relative movement expected") }
+check(stroke(1,0.000001) == stroke(1,0.001),"sub-frame timestamps cannot amplify gain without bound")
+for time in [0.0,-0.1,Double.nan,Double.infinity,1.0] {
+    check(stroke(1,time) == .move(40,-20),"invalid, reversed and paused timestamps use unaccelerated movement")
+}
+check(stroke(.nan,0.01) == .move(40,-20),"invalid acceleration cannot create nonfinite output")
+var accelerated:[TCPadEvent]=[]
+let acceleratedPad=TCTouchpadLogic { accelerated.append($0) };acceleratedPad.acceleration=1
+acceleratedPad.update([.zero,CGPoint(x:10,y:0)],time:0)
+acceleratedPad.update([CGPoint(x:40,y:0),CGPoint(x:50,y:0)],time:0.01)
+check(accelerated == [.scroll(40,0)],"two-finger scroll stays unaccelerated")
+acceleratedPad.cancel();accelerated=[]
+acceleratedPad.update([CGPoint(x:1000,y:1000)],time:1)
+acceleratedPad.update([CGPoint(x:1001,y:1000)],time:1.1)
+acceleratedPad.update([],time:1.2)
+check(accelerated == [.move(1,0),.button(0,true),.button(0,false)],"cancel rebases timing and precision taps use raw finger travel")
+var accelerationDocument=TCLayoutDocument(items:[])
+let legacyAcceleration=try JSONDecoder().decode(TCLayoutDocument.self,from:JSONEncoder().encode(accelerationDocument))
+check(legacyAcceleration.acceleration == nil,"old v1 layout decodes without acceleration and without migration")
+for invalid in [-0.01,1.01,Double.nan,Double.infinity] {
+    accelerationDocument.acceleration=invalid
+    do { try TCLayoutStore.validate(accelerationDocument);preconditionFailure("invalid acceleration accepted") }
+    catch { check(true,"invalid acceleration is refused before saved file replacement") }
+}
+accelerationDocument.acceleration=0.7
+let savedAcceleration=try JSONDecoder().decode(TCLayoutDocument.self,from:JSONEncoder().encode(accelerationDocument))
+check(savedAcceleration.acceleration == 0.7,"acceleration round trips independently of saved layout profiles")
 print("Controls: \(checks) gesture, press, layout, coordinated sync, ARM64 input/path bounds and preservation checks PASS")

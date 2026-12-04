@@ -30,7 +30,7 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                 }
                 if model.fullScreenTrackpad && !model.editing && !model.menu && !model.help && !model.cloud {
                     // Below virtual keys and the toolbar, which keep their hit targets.
-                    TCTouchpadSurface(sensitivity: model.sensitivity)
+                    TCTouchpadSurface(sensitivity: model.sensitivity, acceleration: model.acceleration)
                         .frame(width: screen.width, height: screen.height)
                 }
                 if (model.visible || model.editing) && !model.menu && !model.help {
@@ -46,7 +46,7 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                         RoundedRectangle(cornerRadius: 16).fill(BCDStyle.ground.opacity(model.opacity * 0.8))
                         RoundedRectangle(cornerRadius: 16).stroke(BCDStyle.lavender.opacity(model.opacity), lineWidth: 1)
                         Text("Trackpad").font(BCDStyle.label(12)).foregroundStyle(BCDStyle.textSoft).allowsHitTesting(false)
-                        TCTouchpadSurface(sensitivity: model.sensitivity)
+                        TCTouchpadSurface(sensitivity: model.sensitivity, acceleration: model.acceleration)
                     }.frame(width: pad.width, height: pad.height).position(x: pad.midX, y: pad.midY)
                 }
                 if model.editing {
@@ -84,6 +84,10 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                                 .font(BCDStyle.body(13)).foregroundStyle(BCDStyle.textSoft)
                             BCDTouchSliderRow(title: "Pointer speed", value: model.sensitivity, range: 0.25...3,
                                 text: String(format: "%.2f×", model.sensitivity), set: model.setSensitivity)
+                            BCDTouchSliderRow(title: "Pointer acceleration", value: model.acceleration, range: 0...1,
+                                text: model.acceleration == 0 ? "Off" : String(format:"%.0f%%",model.acceleration*100),set:model.setAcceleration)
+                            Text("Slow strokes stay precise; fast strokes move farther. Applies to both trackpad modes.")
+                                .font(BCDStyle.body(13)).foregroundStyle(BCDStyle.textSoft)
                             Text("One finger: move · tap: left click\nTwo fingers: scroll · tap: right click\nHold, then move: drag\nYou can also hold a mouse button while moving on the trackpad.")
                                 .font(BCDStyle.body(13)).foregroundStyle(BCDStyle.textSoft)
                             Button("Help & licences") { model.help = true }
@@ -154,12 +158,14 @@ private struct TCControlsLegal: View {
 }
 private struct TCTouchpadSurface: UIViewRepresentable {
     let sensitivity: Double
+    let acceleration: Double
     func makeUIView(context: Context) -> TCTouchpadView { TCTouchpadView() }
-    func updateUIView(_ view: TCTouchpadView, context: Context) { view.sensitivity = sensitivity }
+    func updateUIView(_ view: TCTouchpadView, context: Context) { view.sensitivity = sensitivity;view.acceleration=acceleration }
     static func dismantleUIView(_ view: TCTouchpadView, coordinator: ()) { view.cancel() }
 }
 private final class TCTouchpadView: UIView {
     var sensitivity = 1.0
+    var acceleration = 0.0 { didSet { logic.acceleration=acceleration } }
     private var fingers: [ObjectIdentifier: CGPoint] = [:]
     private var generation = 0
     private lazy var logic = TCTouchpadLogic { [weak self] event in

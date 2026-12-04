@@ -20,6 +20,7 @@ struct TCLayoutDocument: Codable, Equatable {
     // Optional so existing v1 documents decode without a migration or rewrite.
     var fullScreenTrackpad: Bool? = nil
     var gridSnap: Bool? = nil
+    var acceleration: Double? = nil
 }
 enum TCLayoutStore {
     enum Invalid: Error { case version, bounds, duplicate, action }
@@ -28,6 +29,9 @@ enum TCLayoutStore {
         guard doc.profiles.count <= 32, doc.opacity.isFinite, (0.15...1).contains(doc.opacity),
               doc.layoutScale.isFinite, (0.5...2).contains(doc.layoutScale),
               doc.sensitivity.isFinite, (0.25...3).contains(doc.sensitivity) else { throw Invalid.bounds }
+        if let acceleration=doc.acceleration {
+            guard acceleration.isFinite, (0...1).contains(acceleration) else { throw Invalid.bounds }
+        }
         guard Set(doc.profiles.map(\.id)).count == doc.profiles.count else { throw Invalid.duplicate }
         guard doc.activeID == "builtin.turing" || doc.activeID == "" || doc.profiles.contains(where: { $0.id == doc.activeID }) else { throw Invalid.bounds }
         for profile in doc.profiles {
