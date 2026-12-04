@@ -16,9 +16,12 @@ sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 fw="$out/TCControls.framework"
 mkdir -p "$fw"
 bash "$source_dir/steam/build_decoder.sh" "$out/chunk-ios" arm64-apple-ios17.0 iphoneos
+bash "$source_dir/converter/build.sh" "$out/converter-ios" iphoneos arm64-apple-ios17.0
+xcrun clang -target aarch64-none-elf -c "$source_dir/../runtime/trampoline.s" -o "$fw/trampoline.o"
 xcrun --sdk iphoneos swiftc -target arm64-apple-ios17.0 -sdk "$sdk" -swift-version 5 -O \
     -emit-library -module-name TCControls -import-objc-header "$source_dir/TCControlsBridge.h" \
-    "$source_dir"/*.swift "$source_dir"/steam/*.swift "$out/chunk-ios/libTCSteamChunk.a" -lz -llzma -Xlinker -undefined -Xlinker dynamic_lookup \
+    "$source_dir"/*.swift "$source_dir"/steam/*.swift "$out/chunk-ios/libTCSteamChunk.a" "$out/converter-ios/libTCConverter.a" \
+    -Xlinker -hidden_library -Xlinker "$out/converter-ios/dependency/iOS-arm64/lib/libLIEF.a" -lc++ -lz -llzma -Xlinker -undefined -Xlinker dynamic_lookup \
     -Xlinker -install_name -Xlinker @rpath/TCControls.framework/TCControls -o "$fw/TCControls"
 cat > "$fw/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -27,7 +30,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>148</string>
+<key>CFBundleVersion</key><string>149</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -37,6 +40,7 @@ cp "$source_dir/steam/LICENSE-EXCEPTION.md" "$fw/"
 cmp "$source_dir/steam/LICENSE-Zstandard.txt" "$out/chunk-ios/dependency/zstd-1.6.0/LICENSE"
 cp "$source_dir/steam/LICENSE-Zstandard.txt" "$fw/"
 cp "$out/chunk-ios/dependency/zstd-1.6.0.tar.gz" "$fw/Zstandard-source.tar.gz"
+cp "$out/converter-ios/dependency/LIEF-source.tar.gz" "$out/converter-ios/dependency/LICENSES-LIEF.txt" "$out/converter-ios/dependency/LIEF-provenance.json" "$fw/"
 xcrun lipo "$fw/TCControls" -verify_arch arm64
 xcrun vtool -show-build "$fw/TCControls" | grep -i 'platform IOS'
 xcrun nm -gUj "$fw/TCControls" | grep -Fx _TCInstallTouchControls
@@ -46,11 +50,16 @@ if xcrun nm -gUj "$fw/TCControls" | grep -Eq '^_(ZSTD|FSE|HUF|XXH)'; then
     echo 'Decoder dependency symbols must remain private to TCControls' >&2
     exit 1
 fi
+if xcrun nm -gUj "$fw/TCControls" | grep -Eq '^__ZN4LIEF|^_lief_'; then
+    echo 'Conversion SDK symbols must remain private to TCControls' >&2
+    exit 1
+fi
 # Full corresponding source, including modifications and build recipes.
 git -C "$source_dir/../.." archive --format=tar.gz -o "$out/TCControls-source.tgz" HEAD
 # Host tests exercise the actual persistence and gesture/press rules, not a UI mock.
-xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/BCDTouchCore.swift" "$source_dir/TCLayoutStore.swift" "$source_dir/TCLayoutLibrary.swift" "$source_dir/TCLayoutSyncStore.swift" "$source_dir/TCTouchpadLogic.swift" "$source_dir/TCEditorGeometry.swift" "$source_dir/tests/main.swift" -o "$out/controls-test"
+xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/BCDTouchCore.swift" "$source_dir/TCLayoutStore.swift" "$source_dir/TCLayoutLibrary.swift" "$source_dir/TCLayoutSyncStore.swift" "$source_dir/TCMachOInput.swift" "$source_dir/TCTouchpadLogic.swift" "$source_dir/TCEditorGeometry.swift" "$source_dir/tests/main.swift" -o "$out/controls-test"
 "$out/controls-test" "$out/controls-test-data"
+bash "$source_dir/converter/build.sh" "$out/converter-host" macosx "$(uname -m)-apple-macos14.0"
 xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror "$source_dir/tests/input_state.c" -o "$out/input-state-test"
 "$out/input-state-test"
 xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined "$source_dir/steam/SecureInstallTree.c" "$source_dir/tests/secure_tree.c" -o "$out/secure-tree-test"

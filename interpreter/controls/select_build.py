@@ -18,6 +18,7 @@ def section(text, start, end):
     return text.split(start,1)[1].split(end,1)[0]
 
 def isolated(paths, original_recipe, recipe, original_workflow, workflow):
+    if any(p.startswith('interpreter/controls/converter/') for p in paths): return False
     # A new/changed native content decoder or its dependency must execute its
     # host fixtures on ARM64, rather than only cross-compiling on Intel.
     native_content = {'SteamChunkBridge.c', 'SteamChunkBridge.h',

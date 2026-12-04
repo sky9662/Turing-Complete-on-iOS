@@ -198,4 +198,30 @@ do { _ = try TCLayoutSyncStore.exchange(folder: syncFolder, backup: syncBackup, 
 try syncCheck(try Data(contentsOf: syncFile) == corrupt, "invalid shared bytes preserved")
 try FileManager.default.removeItem(at: syncFile)
 do { _ = try TCLayoutSyncStore.exchange(folder: syncFolder, backup: syncBackup, base: library, local: library); preconditionFailure("missing shared file must not erase local library") } catch { checks += 1 }
-print("Controls: \(checks) gesture, press, layout, coordinated sync and preservation checks PASS")
+var thinFixture = Data(repeating:0,count:32)
+thinFixture.replaceSubrange(0..<12,with:[0xcf,0xfa,0xed,0xfe,0x0c,0,0,1,0,0,0,0])
+try syncCheck(try TCMachOInput.arm64(thinFixture) == thinFixture, "ordinary thin ARM64 input")
+func fatFixture(wide: Bool, duplicate: Bool = false) -> Data {
+    let count = duplicate ? 2 : 1, stride = wide ? 32 : 20
+    var bytes = Data(repeating:0,count:128)
+    bytes.replaceSubrange(0..<8,with:[0xca,0xfe,0xba,wide ? 0xbf : 0xbe,0,0,0,UInt8(count)])
+    for i in 0..<count {
+        let p = 8+i*stride
+        bytes.replaceSubrange(p..<p+8,with:[1,0,0,0x0c,0,0,0,0])
+        bytes[p+(wide ? 15 : 11)] = 96
+        bytes[p+(wide ? 23 : 15)] = 32
+    }
+    bytes.replaceSubrange(96..<128,with:thinFixture);return bytes
+}
+for wide in [false,true] {
+    try syncCheck(try TCMachOInput.arm64(fatFixture(wide:wide)) == thinFixture, "bounded universal ARM64 slice")
+    do { _ = try TCMachOInput.arm64(fatFixture(wide:wide,duplicate:true)); preconditionFailure("ambiguous ARM slice") } catch { checks += 1 }
+    var malformed = fatFixture(wide:wide); malformed[wide ? 23 : 19] = 255
+    do { _ = try TCMachOInput.arm64(malformed); preconditionFailure("out-of-range slice") } catch { checks += 1 }
+}
+for size in [0,4,7,20,31] {
+    do { _ = try TCMachOInput.arm64(Data(thinFixture.prefix(size))); preconditionFailure("truncated image") } catch { checks += 1 }
+}
+var arm64eFixture = thinFixture; arm64eFixture[8] = 2
+do { _ = try TCMachOInput.arm64(arm64eFixture); preconditionFailure("untested subtype") } catch { checks += 1 }
+print("Controls: \(checks) gesture, press, layout, coordinated sync, ARM64 input bounds and preservation checks PASS")

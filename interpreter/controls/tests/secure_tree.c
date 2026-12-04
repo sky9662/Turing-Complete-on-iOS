@@ -25,6 +25,11 @@ int main(void) {
     assert(pwrite(file,"abc",3,0)==3);close(file);
     file=TCInstallFile(root,"Game.app/Contents/file",3);char bytes[8]={0};
     assert(file>=0 && pread(file,bytes,3,0)==3 && !memcmp(bytes,"abc",3));close(file);
+    uint64_t length=0;
+    file=TCInstallReadFile(root,"Game.app/Contents/file",3,&length);
+    assert(file>=0 && length==3 && read(file,bytes,3)==3 && !memcmp(bytes,"abc",3));close(file);
+    assert(TCInstallReadFile(root,"Game.app/Contents/file",2,&length)<0 && length==0);
+    assert(TCInstallReadFile(root,"missing",8,&length)<0 && length==0);
     assert(TCInstallFile(root,"Game.app/Contents",0)<0);
     const char *invalid[]={"", "/absolute", "../escape", "a/../escape", "a/./b", "a//b", "a/", "a\\b", "a\nb"};
     int before=descriptor_count();
@@ -32,17 +37,21 @@ int main(void) {
         for(size_t i=0;i<sizeof(invalid)/sizeof(*invalid);++i) {
             assert(TCInstallFile(root,invalid[i],0)<0);
             assert(TCInstallDirectory(root,invalid[i],1)<0);
+            assert(TCInstallReadFile(root,invalid[i],8,&length)<0 && length==0);
         }
     }
     assert(descriptor_count()==before);
     assert(TCInstallFile(root,"huge",UINT64_MAX)<0);
     assert(mkfifoat(root,"fifo",0600)==0 && TCInstallFile(root,"fifo",0)<0);
+    assert(TCInstallReadFile(root,"fifo",8,&length)<0);
     assert(symlinkat(outside_name,root,"outside") == 0);
     assert(TCInstallFile(root,"outside/sentinel",0)<0);
+    assert(TCInstallReadFile(root,"outside/sentinel",8,&length)<0);
     assert(TCInstallDirectory(root,"outside",1)<0);
     char target[4096];snprintf(target,sizeof target,"%s/sentinel",outside_name);
     assert(symlinkat(target,root,"final-link")==0 && TCInstallFile(root,"final-link",0)<0);
     assert(linkat(outside,"sentinel",root,"hard-link",0)==0 && TCInstallFile(root,"hard-link",0)<0);
+    assert(TCInstallReadFile(root,"final-link",8,&length)<0 && TCInstallReadFile(root,"hard-link",8,&length)<0);
     sentinel=openat(outside,"sentinel",O_RDONLY);assert(sentinel>=0);
     memset(bytes,0,sizeof bytes);assert(read(sentinel,bytes,8)==8 && !memcmp(bytes,"original",8));close(sentinel);
     assert(TCInstallLink(root,"Game.app/alias","Contents/file")==0);

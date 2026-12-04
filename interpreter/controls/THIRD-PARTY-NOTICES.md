@@ -1178,3 +1178,12 @@ into a signed app.
 `LiveContainer/` and `research/LiveContainer/` are AGPL-3.0 reference copies
 used for local research. Both are gitignored, untracked, and no part of them is
 linked into or shipped with the app. They form no part of the combined work.
+# LIEF conversion SDK
+
+LIEF 1.0.0, copyright the LIEF contributors, Apache-2.0. Official static SDK
+and exact source commit d05b3499b6934137e917c009a4df0a9dc8cb11c5 are pinned by
+SHA-256 in converter/prepare_lief.py. Runtime and assembler features are disabled.
+See https://github.com/lief-project/LIEF/tree/1.0.0 . The framework includes
+LICENSES-LIEF.txt with upstream and vendored notices, LIEF-source.tar.gz with
+the exact corresponding source including vendored archives, and provenance.
+This library processes native files as data; it does not load or execute them.

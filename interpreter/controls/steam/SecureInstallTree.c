@@ -82,6 +82,19 @@ int TCInstallIdentity(int fd,uint64_t *device,uint64_t *inode) {
     struct stat st;if(fstat(fd,&st)!=0)return -1;
     if(device)*device=(uint64_t)st.st_dev;if(inode)*inode=(uint64_t)st.st_ino;return 0;
 }
+int TCInstallReadFile(int root,const char *path,uint64_t maximum,uint64_t *length) {
+    if(length)*length=0;
+    char storage[4097],*leaf;int directory=parent(root,path,0,storage,&leaf);
+    if(directory<0)return -1;
+    int fd=openat(directory,leaf,O_RDONLY|O_NOFOLLOW|O_CLOEXEC|O_NONBLOCK);
+    int error=errno;close(directory);
+    if(fd<0) { errno=error;return -1; }
+    struct stat st;
+    if(owned(fd,0)!=0 || fstat(fd,&st)!=0) { error=errno;close(fd);errno=error;return -1; }
+    if(st.st_size<0 || (uint64_t)st.st_size>maximum) { close(fd);errno=EFBIG;return -1; }
+    if(length)*length=(uint64_t)st.st_size;
+    return fd;
+}
 int TCInstallLink(int root,const char *path,const char *target) {
     if(!target || !*target || target[0]=='/' || strnlen(target,4097)>4096) { errno=EINVAL;return -1; }
     for(const unsigned char *p=(const unsigned char *)target;*p;++p) {

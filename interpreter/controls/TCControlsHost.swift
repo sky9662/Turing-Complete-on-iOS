@@ -118,7 +118,7 @@ private struct TCControlsLegal: View {
                     Text("Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games)")
                     Text("Based on BCD touch controls, adapted 2026-12-03 for this game. This is an independent build. Copyright 2026 thebcd69, sky9662 and contributors. GPL-3.0-only; BCD additional terms apply.")
                     Link("Corresponding source & build instructions", destination: URL(string: "https://github.com/sky9662/macos-on-ios-build/tree/main/interpreter/controls")!)
-                    ForEach(["LICENSE", "LICENSE-BCD.md", "LICENSE-EXCEPTION.md", "THIRD-PARTY-NOTICES.md"], id: \.self) { name in
+                    ForEach(["LICENSE", "LICENSE-BCD.md", "LICENSE-EXCEPTION.md", "THIRD-PARTY-NOTICES.md", "LICENSES-LIEF.txt"], id: \.self) { name in
                         DisclosureGroup(name) { Text(legal(name)).font(.system(size: 11, design: .monospaced)) }
                     }
                 }.padding()
@@ -304,10 +304,12 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
         case 40: TCControlMouse(2,y >= 0.5 ? 1 : 0)
         case 41: TCControlMouseStatus()
         case 42: guard TCCloudModel.shared.testContentDownload(install:true) else { return 0 }
+        case 43: TCControlReset(); model.menu = false; model.layoutSettings = y >= 0.5
+        case 44: guard TCConversionProbe.start() else { return 0 }
         case 28: model.setFullScreenTrackpad(y >= 0.5)
         case 29:
             guard !TCCloudModel.shared.busy else { return 0 }
-            model.cloud = false; model.menu = false
+            model.cloud = false; model.menu = false; model.layoutSettings = false
         case 30:
             // Read UIKit's real routing without creating a touch or injecting input.
             view.layoutIfNeeded()

@@ -8,6 +8,9 @@
 int TCInstallOpenRoot(const char *absolute_path);
 int TCInstallDirectory(int root,const char *relative,int create);
 int TCInstallFile(int root,const char *relative,uint64_t size);
+// No create/truncate. Rejects links, special files, shared inodes and size above
+// maximum; returns the observed size through length on success.
+int TCInstallReadFile(int root,const char *relative,uint64_t maximum,uint64_t *length);
 int TCInstallIdentity(int fd,uint64_t *device,uint64_t *inode);
 // Caller MUST validate the complete selected manifest's symlink graph first.
 // This primitive prevents following write parents, not graph escapes through

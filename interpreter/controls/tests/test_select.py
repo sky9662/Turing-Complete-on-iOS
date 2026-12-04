@@ -18,4 +18,7 @@ class Selection(unittest.TestCase):
     def test_native_content(self):
         for name in ['SteamChunkBridge.c','SteamChunkBridge.h','build_decoder.sh','prepare_zstd.py','SecureInstallTree.c','SecureInstallTree.h']:
             self.assertFalse(self.selected(['interpreter/controls/steam/'+name]))
+    def test_native_converter(self):
+        for name in ['prepare.cc','TCConverter.h','prepare_lief.py','build.sh']:
+            self.assertFalse(self.selected(['interpreter/controls/converter/'+name]))
 if __name__=='__main__':unittest.main()
