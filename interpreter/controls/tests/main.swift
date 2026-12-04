@@ -153,4 +153,49 @@ let middleDoc=TCLayoutDocument(items:[middleItem],profiles:[],activeID:"builtin.
 try TCLayoutStore.validate(middleDoc)
 let middleRoundtrip=try JSONDecoder().decode(TCLayoutDocument.self,from:JSONEncoder().encode(middleDoc))
 check(middleRoundtrip == middleDoc,"middle mouse binding persists with size/label/latch")
-print("Controls: \(checks) gesture, press, layout and preservation checks PASS")
+// Shared library round trips three independent, named layouts and middle click.
+func syncCheck(_ test: @autoclosure () throws -> Bool, _ message: String) throws {
+    let result = try test(); check(result, message)
+}
+let three = (1...3).map { TCLayoutProfile(id: "layout-\($0)", name: "Device \($0)", items: [middleItem]) }
+let library = TCLayoutLibrary(profiles: three)
+try syncCheck(try TCLayoutLibrary.decode(library.encoded()) == library, "three named independent layouts roundtrip")
+let emptyLibrary = TCLayoutLibrary(profiles: [])
+try syncCheck(try TCLayoutLibrary.merge(base: emptyLibrary, local: library, remote: emptyLibrary) == library, "initial sync keeps three layouts")
+var here = library, there = library
+here.profiles[0].name = "Phone"; there.profiles[1].name = "iPad"
+let combined = try TCLayoutLibrary.merge(base: library, local: here, remote: there)
+check(combined.profiles[0].name == "Phone" && combined.profiles[1].name == "iPad", "different device edits merge")
+there.profiles[0].name = "Other phone"
+let conflict = try TCLayoutLibrary.merge(base: library, local: here, remote: there)
+check(conflict.profiles.count == 4 && conflict.profiles.contains { $0.name == "Other phone (conflict)" }, "same-layout conflict preserves both versions")
+try syncCheck(try TCLayoutLibrary.merge(base: conflict, local: conflict, remote: conflict) == conflict, "conflict copy does not multiply on unchanged sync")
+here = library; here.profiles.removeFirst()
+try syncCheck(try TCLayoutLibrary.merge(base: library, local: here, remote: library).profiles.count == 2, "single device deletion propagates")
+there = library; there.profiles[0].name = "Edited while deleted"
+let deletedConflict = try TCLayoutLibrary.merge(base: library, local: here, remote: there)
+check(deletedConflict.profiles.count == 3 && deletedConflict.profiles.contains { $0.name == "Edited while deleted (conflict)" }, "remote edit is preserved across local deletion")
+let capacity = TCLayoutLibrary(profiles: (0..<32).map { TCLayoutProfile(id: "capacity-\($0)", name: "\($0)", items: []) })
+let extra = TCLayoutLibrary(profiles: [.init(id: "extra", name: "Extra", items: [])])
+do { _ = try TCLayoutLibrary.merge(base: emptyLibrary, local: capacity, remote: extra); preconditionFailure("capacity must not drop a layout") } catch { checks += 1 }
+var futureLibrary = library; futureLibrary.version = 999
+do { _ = try TCLayoutLibrary.decode(JSONEncoder().encode(futureLibrary)); preconditionFailure("unknown version") } catch { checks += 1 }
+let syncFolder = url.deletingLastPathComponent().appendingPathComponent("sync-folder")
+try FileManager.default.createDirectory(at: syncFolder, withIntermediateDirectories: true)
+let syncBackup = url.deletingLastPathComponent().appendingPathComponent("sync-previous.json")
+let syncFile = syncFolder.appendingPathComponent("TuringComplete-layouts-v1.json")
+let unrelated = syncFolder.appendingPathComponent("unrelated.json")
+try Data("unrelated user document".utf8).write(to: unrelated)
+let firstSync = try TCLayoutSyncStore.exchange(folder: syncFolder, backup: syncBackup, base: emptyLibrary, local: library)
+let sharedFirst = try TCLayoutLibrary.decode(Data(contentsOf: syncFile))
+check(firstSync == library && sharedFirst == library, "coordinated first file creation")
+let secondSync = try TCLayoutSyncStore.exchange(folder: syncFolder, backup: syncBackup, base: library, local: there)
+let backedLibrary = try TCLayoutLibrary.decode(Data(contentsOf: syncBackup))
+check(secondSync == there && backedLibrary == library, "coordinated update retains previous valid copy")
+try syncCheck(try Data(contentsOf: unrelated) == Data("unrelated user document".utf8), "sync leaves unrelated folder contents untouched")
+try corrupt.write(to: syncFile)
+do { _ = try TCLayoutSyncStore.exchange(folder: syncFolder, backup: syncBackup, base: there, local: library); preconditionFailure("invalid shared document must not be replaced") } catch { checks += 1 }
+try syncCheck(try Data(contentsOf: syncFile) == corrupt, "invalid shared bytes preserved")
+try FileManager.default.removeItem(at: syncFile)
+do { _ = try TCLayoutSyncStore.exchange(folder: syncFolder, backup: syncBackup, base: library, local: library); preconditionFailure("missing shared file must not erase local library") } catch { checks += 1 }
+print("Controls: \(checks) gesture, press, layout, coordinated sync and preservation checks PASS")

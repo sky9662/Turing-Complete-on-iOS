@@ -71,6 +71,7 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                         VStack(alignment: .leading, spacing: 14) {
                             HStack { Text("Touch controls").font(BCDStyle.heading()); Spacer(); Button("Done") { model.menu = false; model.toolbarVisible = false } }
                             BCDTouchMenuSection(state: model.menuState, actions: model, opened: {})
+                            Button("Saved layouts & iCloud") { TCControlReset(); model.layoutSettings = true }
                             Toggle("Small trackpad", isOn: Binding(get: { model.trackpad }, set: { model.setTrackpad($0) })).disabled(model.fullScreenTrackpad)
                             Toggle("Full-screen trackpad", isOn: Binding(get: { model.fullScreenTrackpad }, set: { model.setFullScreenTrackpad($0) }))
                             Text("Full-screen trackpad: swipe anywhere in the game area to move the cursor relatively. Virtual keys and menus stay available. Turn it off to restore direct touch and the small trackpad.")
@@ -97,6 +98,8 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
         }.ignoresSafeArea().preferredColorScheme(.dark)
         .sheet(isPresented: $model.help, onDismiss: { model.toolbarVisible = false }) { TCControlsLegal() }
         .sheet(isPresented: $model.cloud, onDismiss: { model.toolbarVisible = false }) { TCCloudView() }
+        .sheet(isPresented: $model.layoutSettings) { TCLayoutSettings(model: model, sync: model.layoutSync) }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in model.layoutSync.request() }
     }
 }
 

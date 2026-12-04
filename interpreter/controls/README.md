@@ -102,9 +102,35 @@ separate real-device verification; compiling does not establish either.
 
 The isolated controls lane uses the standard `macos-15-intel` runner when all
 interpreter/dependency sources and core build/test commands match the immutable
-`e12033b089477140fcffaf8e4f33ae9dace28b99` baseline. It verifies that release's
+`911926a833145034275aee363693b7f34835c35c` baseline. It verifies that release's
 whole-archive SHA-256, rebuilds controls/events and runs native host tests, then
 compares every reused kit member byte for byte. An unknown source path, changed
 interpreter/dependency or core recipe selects the original full ARM64 lane.
 The original workflow concurrency remains shared and serial. This avoids the
 ARM hosted-capacity failure without asserting a new native ARM64 core test.
+
+Saved layouts support up to 32 profiles, with Rename in Control settings >
+Saved layouts & iCloud. Choose a saved profile in Edit controls > Layouts.
+Optional sync uses the normal Files folder picker: choose the same iCloud Drive
+folder on each device. Other document providers can also be selected; choosing
+a local folder does not make it cloud storage. No private iCloud entitlement,
+account password, Steam data, game content or signing material is involved.
+
+The shared document is TuringComplete-layouts-v1.json, containing saved control
+profiles only. Local sensitivity, visibility, active controls and in-progress
+edits are not switched by synchronization. Security-scoped bookmarks retain
+only the user's chosen access. File coordination and a file presenter handle
+provider updates, with synchronization on local save and app activation.
+iCloud propagation is performed by the system and may wait for connectivity;
+writing the selected file is not proof of another device receiving it.
+
+The bounded, versioned library uses three-way merging and preserves simultaneous
+edits as conflict copies. Unknown/corrupt versions, unresolved provider conflicts
+and capacity overflow stop rather than overwrite; local layouts remain usable.
+Before replacing a valid shared document, its previous bytes are backed up in
+the app's own controls folder. A missing previously-linked document does not
+erase the local library. Disable sync to retain both copies without further sync.
+Host fixtures cover three named profiles, independent and conflicting edits,
+deletions, stable repeats, capacity/version rejection, coordinated file writes,
+the previous-copy backup and preservation of unrelated/corrupt files. Real
+iCloud propagation still needs two devices with the folder explicitly selected.

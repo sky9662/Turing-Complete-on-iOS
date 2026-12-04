@@ -25,12 +25,14 @@ import Foundation
     @Published var menu = false
     @Published var help = false
     @Published var cloud = false
+    @Published var layoutSettings = false
     @Published var error: String?
     var keyboard: (() -> Void)?
     private var dragOrigins: [UUID: CGPoint] = [:]
     private var baseline: [BCDTouchItem] = []
     private var profiles: [TCLayoutProfile] = []
     let url: URL
+    lazy var layoutSync = TCLayoutSync(directory: url.deletingLastPathComponent())
 
     init(url: URL = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
              .appendingPathComponent("TCControls/layouts-v1.json")) {
@@ -51,6 +53,22 @@ import Foundation
             }
         }
         refreshLayouts()
+        layoutSync.library = { [weak self] in TCLayoutLibrary(profiles: self?.profiles ?? []) }
+        layoutSync.canApply = { [weak self] in
+            guard let self else { return false }; return !self.editing && !self.layouts.readOnly
+        }
+        layoutSync.apply = { [weak self] incoming in
+            guard let self, self.profiles != incoming.profiles else { return }
+            let active = self.layouts.activeID ?? ""
+            if self.profiles.first(where: { $0.id == active }) != incoming.profiles.first(where: { $0.id == active }) {
+                // Preserve on-screen controls when another device edits/deletes
+                // that profile. The incoming saved version is still selectable.
+                self.layouts.activeID = ""
+            }
+            self.profiles = incoming.profiles; self.persist()
+            if self.error != nil { throw TCLayoutSyncStore.Invalid.coordination }
+        }
+        layoutSync.restore()
     }
 
     static func defaults() -> [BCDTouchItem] {
@@ -147,7 +165,7 @@ import Foundation
     func setSensitivity(_ value: Double) { sensitivity = min(max(value, 0.25), 3); persist() }
     func setGridSnap(_ value: Bool) { gridSnap = value; if !editing { persist() } }
     @discardableResult func toggleToolbar() -> Bool {
-        guard !editing, !menu, !help, !cloud else { return false }
+        guard !editing, !menu, !help, !cloud, !layoutSettings else { return false }
         TCControlReset(); toolbarVisible.toggle(); return true
     }
     func setTrackpad(_ value: Bool) { TCControlReset(); trackpad = value; persist() }
@@ -169,11 +187,21 @@ import Foundation
     func chooseLayout(_ id: String, keepCurrentFirst: Bool) {
         let next = id == "builtin.turing" ? Self.defaults() : profiles.first { $0.id == id }?.items
         guard let next else { return }
-        if keepCurrentFirst { saveAsNewLayout() }
+        if keepCurrentFirst {
+            guard !layouts.readOnly, profiles.count < 32 else {
+                error = "Keep your current controls: a new layout cannot be saved. Remove an unused layout or finish editing first."; return
+            }
+            saveAsNewLayout()
+        }
         TCControlReset(); items = next; layouts.activeID = id; select(nil); baseline = items; refreshLayouts(); persist()
     }
     func newLayout(keepCurrentFirst: Bool) {
-        if keepCurrentFirst { saveAsNewLayout() }
+        if keepCurrentFirst {
+            guard !layouts.readOnly, profiles.count < 32 else {
+                error = "Keep your current controls: a new layout cannot be saved. Remove an unused layout or finish editing first."; return
+            }
+            saveAsNewLayout()
+        }
         TCControlReset(); items = []; layouts.activeID = ""; select(nil); baseline = []; editing = true; refreshLayouts(); persist()
     }
     func deleteLayout(_ id: String) {
@@ -181,6 +209,12 @@ import Foundation
         profiles.removeAll { $0.id == id }
         if layouts.activeID == id { chooseLayout("builtin.turing", keepCurrentFirst: false) }
         refreshLayouts(); persist()
+    }
+    func renameLayout(_ id: String, name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !layouts.readOnly, !trimmed.isEmpty, trimmed.count <= 80,
+              let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        profiles[index].name = trimmed; refreshLayouts(); persist()
     }
     func refreshLayouts() {
         layouts.entries = [.init(id: "builtin.turing", name: "Turing Complete", builtIn: true)] +
@@ -201,7 +235,7 @@ import Foundation
         let doc = TCLayoutDocument(items: items, profiles: profiles, activeID: layouts.activeID ?? "",
             visible: visible, opacity: opacity, layoutScale: layoutScale, sensitivity: sensitivity, trackpad: trackpad,
             fullScreenTrackpad: fullScreenTrackpad, gridSnap: gridSnap)
-        do { try TCLayoutStore.write(doc, to: url); error = nil }
+        do { try TCLayoutStore.write(doc, to: url); error = nil; layoutSync.request() }
         catch { self.error = "Controls could not be saved. Your previous configuration is preserved." }
     }
     private func update(_ id: UUID, _ change: (inout BCDTouchItem) -> Void) {
