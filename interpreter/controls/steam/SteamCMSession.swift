@@ -22,6 +22,10 @@ protocol SteamCMSession: AnyObject {
 
     /// Connects and logs on when the session is not already.
     func ensureConnected() async throws
+    /// Hold only the automatic idle timeout while a CDN transfer is active.
+    /// Explicit logoff, account changes and connection errors still take effect.
+    func beginContentActivity() -> UUID
+    func endContentActivity(_ token: UUID)
     /// The owned package IDs Steam pushes after logon.
     func awaitLicenseList(timeout: TimeInterval) async throws -> [UInt32]
     /// Sends a client message and waits for its response.
@@ -37,6 +41,9 @@ protocol SteamCMSession: AnyObject {
 }
 
 extension SteamCMSession {
+    // Scripted transports have no automatic idle timer.
+    func beginContentActivity() -> UUID { UUID() }
+    func endContentActivity(_ token: UUID) {}
     /// A connection that reports no EResults answers OK.
     func callServiceMethodWithResult(method: SteamServiceMethod, body: Data, timeout: TimeInterval) async throws -> (eresult: Int32, body: Data) {
         (1, try await callServiceMethod(method: method, body: body, timeout: timeout))

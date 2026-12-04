@@ -97,11 +97,14 @@ enum SteamManifestPayload {
 }
 
 @MainActor final class SteamContentDownload {
+    private let session:any SteamCMSession
     private let authorization:SteamContentAuthorization
     private let http:any SteamContentHTTPTransport
     init(session:any SteamCMSession,http:any SteamContentHTTPTransport = SteamContentHTTP()) {
-        authorization=SteamContentAuthorization(session:session);self.http=http
+        self.session=session;authorization=SteamContentAuthorization(session:session);self.http=http
     }
+    func beginActivity() -> UUID { session.beginContentActivity() }
+    func endActivity(_ token:UUID) { session.endContentActivity(token) }
     func validate(_ plan:SteamDownloadedManifest) throws {
         guard plan.authorization.selection.depotID==plan.manifest.depotID,
               plan.authorization.selection.manifestID==plan.manifest.manifestGID else { throw SteamError.invalidMessage }

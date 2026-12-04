@@ -213,6 +213,8 @@ private actor SteamStagedTree {
                         progress:(SteamInstallProgress)->Void) async throws -> URL {
         let manifest=plan.manifest
         try download.validate(plan)
+        let activity=download.beginActivity()
+        defer { download.endActivity(activity) }
         try DepotManifest.validateTree(manifest.files)
         guard manifest.totalUncompressedSize<=2*1024*1024*1024,
               manifest.files.flatMap(\.chunks).allSatisfy({ $0.uncompressedSize<=4*1024*1024 }) else {

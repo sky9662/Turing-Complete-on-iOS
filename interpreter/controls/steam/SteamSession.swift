@@ -44,6 +44,7 @@ class SteamSession {
     private var reconnectAttempts = 0
     private let maxReconnectAttempts = 5
     private var idleDisconnectTask: Task<Void, Never>?
+    private var contentActivities: Set<UUID> = []
     /// How long to stay connected after the last activity before auto-disconnecting (seconds)
     private let idleTimeout: TimeInterval = 60
     private var jobIDCounter: UInt64 = 0
@@ -185,13 +186,24 @@ class SteamSession {
         try await licenseListBox.value(timeout: timeout)
     }
 
+    func beginContentActivity() -> UUID {
+        let token = UUID(); contentActivities.insert(token)
+        idleDisconnectTask?.cancel(); idleDisconnectTask = nil
+        return token
+    }
+    func endContentActivity(_ token: UUID) {
+        guard contentActivities.remove(token) != nil else { return }
+        if contentActivities.isEmpty { resetIdleTimer() }
+    }
+
     /// Reset the idle disconnect timer — called after each activity
     private func resetIdleTimer() {
         idleDisconnectTask?.cancel()
+        guard contentActivities.isEmpty else { idleDisconnectTask = nil; return }
         idleDisconnectTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64((self?.idleTimeout ?? 60) * 1_000_000_000))
             guard !Task.isCancelled else { return }
-            guard let self, self.connectionState == .authenticated else { return }
+            guard let self, self.connectionState == .authenticated, self.contentActivities.isEmpty else { return }
             SteamLog.trace("Idle timeout — disconnecting to release the server-side session")
             await self.disconnectGracefully()
         }

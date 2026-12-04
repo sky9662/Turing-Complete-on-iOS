@@ -31,6 +31,13 @@ private final class FixtureProtocol: URLProtocol,@unchecked Sendable {
 @MainActor private final class Session:SteamCMSession {
     var steamID:UInt64=1,cellID:UInt32=1,calls:[String]=[]
     var onToken:(()->Void)?
+    var activities:Set<UUID>=[],activityStarts=0,activityEnds=0
+    func beginContentActivity()->UUID {
+        let token=UUID();activities.insert(token);activityStarts+=1;return token
+    }
+    func endContentActivity(_ token:UUID) {
+        precondition(activities.remove(token) != nil);activityEnds+=1
+    }
     func ensureConnected() async throws { calls.append("connect") }
     func awaitLicenseList(timeout:TimeInterval) async throws -> [UInt32] { preconditionFailure() }
     func sendAndWaitPICS(eMsg:EMsg,body:Data,timeout:TimeInterval) async throws -> [SteamMessageCodec.IncomingMessage] { preconditionFailure() }
@@ -147,7 +154,11 @@ private final class FixtureProtocol: URLProtocol,@unchecked Sendable {
     let installPlan=plan(files)
     FixtureProtocol.configure([.init(body:encrypted),.init(body:encrypted)])
     var installed=SteamInstallProgress()
-    let payload=try await SteamContentInstall.prepare(installPlan,download:download,support:support) { installed=$0 }
+    let payload=try await SteamContentInstall.prepare(installPlan,download:download,support:support) {
+        precondition(session.activities.count==1,"CDN transfer must retain its session, including final verification")
+        installed=$0
+    }
+    check(session.activities.isEmpty && session.activityStarts==session.activityEnds,"successful transfer releases idle activity")
     check(installed.verifiedFiles==3 && installed.networkChunks==2 && installed.verifiedBytes==UInt64(plain.count)*2,"full staged transfer verifies all files")
     check(try Data(contentsOf:payload.appendingPathComponent("Game.app/A.bin"))==plain,"complete file bytes")
     check(try FileManager.default.destinationOfSymbolicLink(atPath:payload.appendingPathComponent("Game.app/alias").path)=="A.bin","validated Mac link preserved")
@@ -191,6 +202,13 @@ private final class FixtureProtocol: URLProtocol,@unchecked Sendable {
     }
     do { _ = try await cancelInstall.value;preconditionFailure() } catch is CancellationError { checks+=1 }
     check(!FileManager.default.fileExists(atPath:cancelledSupport.path),"cancel before install creates no staging")
+    check(session.activities.isEmpty && session.activityStarts==session.activityEnds,"all resume, IO, network and cancellation paths release idle activity")
+    let changedSupport=support.appendingPathComponent("account-during-transfer")
+    FixtureProtocol.configure([])
+    await rejects("activity does not authorize changed account") {
+        _ = try await SteamContentInstall.prepare(installPlan,download:download,support:changedSupport) { _ in session.steamID=2 }
+    }
+    check(FixtureProtocol.requests().isEmpty && session.activities.isEmpty,"account change still stops all CDN requests and releases activity")
     print("Steam content download: \(checks) offline URLSession bounds, redirects, cancellation, sanitized errors, manifest and verified-chunk pipeline checks PASS; URLProtocol intercepts all requests")
 }
 try await exercise()
