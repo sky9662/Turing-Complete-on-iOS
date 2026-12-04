@@ -13,6 +13,7 @@
 #include <set>
 #include <sstream>
 #include <stdexcept>
+#include <tuple>
 using Bytes=std::vector<uint8_t>;
 namespace M=LIEF::MachO;
 static void require(bool v) { if(!v) throw std::runtime_error("unsupported input/verification"); }
@@ -79,12 +80,55 @@ static uint64_t stub(M::Binary& b,const std::string& name) {
   }
   require(matches==1);return result;
 }
-using Imports=std::set<std::pair<std::string,std::string>>;
-static Imports imports(const M::Binary& b,bool rename=false) {
-  Imports result;for(const auto& s:b.imported_symbols()) {
-    const auto name=rename && s.name()=="_pthread_jit_write_protect_np" ? "_dlsym" : s.name();
-    result.emplace(name,s.library() ? s.library()->name() : "");
-  }return result;
+// Read both on-disk tables, rather than LIEF Symbol::library(). The latter
+// associates one library with a symbol name even when a rename creates a
+// duplicate name. Keep ordinal, weakness and table origin in the comparison.
+using Imports=std::set<std::tuple<std::string,std::string,int,bool,int>>;
+static Imports imports(const Bytes& b,bool rename=false) {
+  require(b.size()>=32 && word(b,0)==0xfeedfacf && word(b,4)==0x0100000c);
+  const auto count=word(b,16),length=word(b,20);require(count<=2048 && length<=b.size()-32);
+  auto string=[&](uint64_t start,uint64_t end) {
+    require(start<end && end<=b.size());const auto first=b.begin()+start;
+    const auto last=std::find(first,b.begin()+end,0);require(last!=b.begin()+end);
+    return std::string(first,last);
+  };
+  std::vector<std::string> libs;size_t p=32,sym=0,fix=0;
+  const std::set<uint32_t> loads={0xc,0x80000018,0x8000001f,0x20,0x80000023};
+  for(uint32_t i=0;i<count;i++) {
+    require(p<=32+length && 32+length-p>=8);const auto kind=word(b,p),size=word(b,p+4);
+    require(size>=8 && size%8==0 && size<=32+length-p);
+    if(loads.count(kind)) {require(size>=24);const auto off=word(b,p+8);require(off>=24 && off<size);libs.push_back(string(p+off,p+size));}
+    if(kind==2) {require(!sym && size==24);sym=p;}
+    if(kind==0x80000034) {require(!fix && size==16);fix=p;}
+    p+=size;
+  }
+  require(p==32+length && sym && fix && libs.size()<=240);Imports result;
+  auto add=[&](std::string name,int ordinal,bool weak,int source) {
+    require(!name.empty());if(rename && name=="_pthread_jit_write_protect_np")name="_dlsym";
+    result.emplace(name,ordinal>0 && size_t(ordinal)<=libs.size() ? libs[ordinal-1] : "",ordinal,weak,source);
+  };
+  const uint64_t symoff=word(b,sym+8),nsyms=word(b,sym+12),stroff=word(b,sym+16),strsize=word(b,sym+20);
+  require(symoff<=b.size() && nsyms<=(b.size()-symoff)/16 && stroff<=b.size() && strsize<=b.size()-stroff);
+  for(uint64_t i=0;i<nsyms;i++) {
+    const auto pos=symoff+i*16,index=uint64_t(word(b,pos));const auto kind=b[pos+4];
+    if((kind&0xe0) || !(kind&1) || (kind&0xe) || wide(b,pos+8) || index>=strsize)continue;
+    const uint16_t desc=uint16_t(b[pos+6])|uint16_t(b[pos+7])<<8;
+    add(string(stroff+index,stroff+strsize),desc>>8,(desc&0x40)!=0,0);
+  }
+  const uint64_t offset=word(b,fix+8),size=word(b,fix+12);
+  require(size>=28 && offset<=b.size() && size<=b.size()-offset);
+  const uint64_t entries=word(b,offset+8),names=word(b,offset+12),n=word(b,offset+16);
+  const auto format=word(b,offset+20);require(word(b,offset)==0 && word(b,offset+24)==0 && format>=1 && format<=3);
+  const uint64_t stride=format==3 ? 16 : format==2 ? 8 : 4;
+  require(entries>=28 && entries<=names && names<=size && n<=(names-entries)/stride);
+  for(uint64_t i=0;i<n;i++) {
+    const auto pos=offset+entries+i*stride;const uint64_t value=format==3 ? wide(b,pos) : word(b,pos);
+    int ordinal=int(value&(format==3 ? 0xffff : 0xff));
+    if(ordinal>(format==3 ? 0xfff0 : 0xf0))ordinal-=format==3 ? 0x10000 : 0x100;
+    require(ordinal>=-3 && ordinal<=int(libs.size()));const uint64_t name=format==3 ? value>>32 : value>>9;
+    require(name<size-names);add(string(offset+names+name,offset+size),ordinal,(value&(format==3 ? 0x10000 : 0x100))!=0,1);
+  }
+  return result;
 }
 static Bytes prepare(const Bytes& raw,const Bytes& object) {
   require(raw.size()>=32 && word(raw,0)==0xfeedfacf && (word(raw,8)&0xff)==0);
@@ -95,7 +139,7 @@ static Bytes prepare(const Bytes& raw,const Bytes& object) {
   const std::map<std::string,std::string> hooks={{"_c_get_memory","allocate"},{"_c_get_persistent_memory","persistent"},{"_c_set_protection","transition"},{"_c_jit","invoke"},{"_c_free_memory","free"}};
   for(const auto& [symbol,name]:hooks) { (void)name;auto* s=b->get_symbol(symbol);require(s && s->value()>0 && s->value()%4==0); }
   const auto before=content(b->get_section("__text"));auto expectedText=before;
-  const auto beforeStubs=content(b->get_section("__stubs"));const auto expectedImports=imports(*b,true);
+  const auto beforeStubs=content(b->get_section("__stubs"));const auto expectedImports=imports(raw,true);
   auto elf=LIEF::ELF::Parser::parse(object);require(elf && elf->relocations().empty());
   auto* text=elf->get_section(".text");require(text && text->size()>0 && text->size()<=65536);
   Bytes code(text->content().begin(),text->content().end()),expectedCode=code;
@@ -140,7 +184,7 @@ static Bytes prepare(const Bytes& raw,const Bytes& object) {
   std::ostringstream stream(std::ios::binary);b->write(stream);const auto result=stream.str();Bytes output=normalize(Bytes(result.begin(),result.end()));
   auto check=M::Parser::parse(output);require(check && check->size()==1);auto* out=check->at(0);
   require(M::check_layout(*out));auto* adapter=out->get_segment("__TCI");require(adapter && adapter->init_protection()==5 && adapter->max_protection()==5);
-  require(content(adapter->get_section("__tci"))==expectedCode && content(out->get_section("__text"))==expectedText && content(out->get_section("__stubs"))==beforeStubs && imports(*out)==expectedImports);
+  require(content(adapter->get_section("__tci"))==expectedCode && content(out->get_section("__text"))==expectedText && content(out->get_section("__stubs"))==beforeStubs && imports(output)==expectedImports);
   return output;
 }
 

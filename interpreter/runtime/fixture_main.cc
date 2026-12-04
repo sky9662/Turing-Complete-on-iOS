@@ -5,6 +5,7 @@
 #include <cstring>
 #include <pthread.h>
 #include <time.h>
+#include <dlfcn.h>
 
 extern "C" {
 void *c_get_memory(size_t);
@@ -23,6 +24,9 @@ uint64_t wrap_clock_gettime() {
     return static_cast<uint64_t>(value.tv_sec)*UINT64_C(1000000000)+value.tv_nsec;
 }
 int main() {
+    // A real pre-existing dlsym import exercises the adapter rename collision.
+    // Both the original import and renamed legacy slot must remain valid.
+    if (dlsym(RTLD_DEFAULT,"TCIEnter")==nullptr) return 1;
     pthread_attr_t attributes;
     size_t stack_size = 0;
     if (pthread_attr_init(&attributes) != 0) return 1;

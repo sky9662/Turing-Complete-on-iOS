@@ -61,3 +61,10 @@ C-ABI allocation/free ownership. The ARM64 native rewritten fixture must execute
 against the actual interpreter runtime after ordinary ad-hoc signing on macOS.
 iOS compilation or host success alone does not establish phone conversion or
 playability from a freshly downloaded depot.
+
+Import preservation reads both nlist and chained-import tables directly from
+bounded file bytes, including library ordinal, weak flag and table origin.
+The Symbol::library view can be ambiguous when the required legacy rename meets
+an existing dlsym symbol. The native execution fixture includes that collision;
+verification still requires exactly the expected on-disk imports and unchanged
+text, stubs and adapter instructions. Strict LIEF layout checks are retained.
