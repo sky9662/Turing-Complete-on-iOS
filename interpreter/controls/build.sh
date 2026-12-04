@@ -30,7 +30,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>159</string>
+<key>CFBundleVersion</key><string>160</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -60,7 +60,7 @@ fi
 # Full corresponding source, including modifications and build recipes.
 git -C "$source_dir/../.." archive --format=tar.gz -o "$out/TCControls-source.tgz" HEAD
 # Host tests exercise the actual persistence and gesture/press rules, not a UI mock.
-xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/BCDTouchCore.swift" "$source_dir/TCLayoutStore.swift" "$source_dir/TCLayoutLibrary.swift" "$source_dir/TCLayoutSyncStore.swift" "$source_dir/TCMachOInput.swift" "$source_dir/TCConversionPaths.swift" "$source_dir/TCTouchpadLogic.swift" "$source_dir/TCEditorGeometry.swift" "$source_dir/tests/main.swift" -o "$out/controls-test"
+xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/BCDTouchCore.swift" "$source_dir/TCLayoutStore.swift" "$source_dir/TCLayoutLibrary.swift" "$source_dir/TCLayoutSyncStore.swift" "$source_dir/TCMachOInput.swift" "$source_dir/TCBindingLookup.swift" "$source_dir/TCConversionPaths.swift" "$source_dir/TCTouchpadLogic.swift" "$source_dir/TCEditorGeometry.swift" "$source_dir/tests/main.swift" -o "$out/controls-test"
 "$out/controls-test" "$out/controls-test-data"
 xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/TCStoredZIP.swift" "$source_dir/tests/zip/main.swift" -o "$out/zip-test"
 "$out/zip-test" "$out/zip-test-data"

@@ -64,6 +64,13 @@ A physical negative test found that waiting at the first frame poll can be
 too late: an application may already have cached its progress. The adapter now
 starts the pinned shim's normal UIKit fiber from application setup
 (setActivationPolicy or finishLaunching), using a non-consuming event peek.
+Those two callbacks were not observed in this game's physical build. The
+sharedApplication adapter also checks for the executable's actual main function
+on the native stack before starting the fiber. Its bounds come from the signed
+image's LC_MAIN, __text and LC_FUNCTION_STARTS metadata. Image-loader and ObjC
+initialization frames are excluded; no UI is started in +load/constructors.
+The native fixture calls the adapter from an image constructor and again from
+main to verify the distinction, as well as the once-only event peek.
 This needs a physical test with progress absent before cold launch, followed by
 verified sync and actual in-game unlocks; native callback tests alone do not
 establish correct cache ordering. The original snapshot must be backed up and

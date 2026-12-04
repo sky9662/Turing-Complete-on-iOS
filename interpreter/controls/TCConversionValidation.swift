@@ -63,7 +63,7 @@ enum TCConversionValidation {
         let dependencies = Set(reports.values.flatMap(\.dependencies))
         var handles: [String:UnsafeMutableRawPointer] = [:]
         defer { for handle in handles.values { dlclose(handle) } }
-        for path in dependencies where available[path] == nil {
+        for path in dependencies.sorted() where available[path] == nil {
             // Only this fixed set of normal, built-in OS libraries may be
             // queried. Downloaded image names are handled by metadata above.
             guard systemLibraries.contains(path), let handle = dlopen(path,RTLD_LAZY|RTLD_LOCAL) else { throw Failure(category:.dependency,stage:"system_library",subject:path) }
@@ -80,11 +80,16 @@ enum TCConversionValidation {
         var visible = Set(reports.values.flatMap(\.exports))
         for names in available.values { visible.formUnion(names) }
         var checked = 0
-        for (name,report) in reports {
+        for name in TCConversionPaths.images {
+            let report=reports[name]!
             let own = Set(report.exports)
+            let legacy=report.imports.contains { $0.table==2 }
             for item in report.imports where !item.weak {
                 let found: Bool
-                if !report.two_level { found = visible.contains(item.name) || handles.keys.contains { systemContains($0,item.name) } }
+                if TCBindingLookup.loaderProvided(name:item.name,library:item.library,table:item.table,legacy:legacy) {
+                    found=handles[item.library] != nil
+                }
+                else if !report.two_level { found = visible.contains(item.name) || handles.keys.contains { systemContains($0,item.name) } }
                 else if item.table != 0 && item.ordinal == 0 { found = own.contains(item.name) }
                 else if (item.table != 0 && item.ordinal == -1) || (item.table == 0 && item.ordinal == 0xff) {
                     found = reports["Turing Complete"]!.exports.contains(item.name)

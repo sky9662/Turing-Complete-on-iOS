@@ -3,12 +3,14 @@
 // already created its scene; the game's launch callbacks/fiber wait for sync.
 #import <Foundation/Foundation.h>
 #import <objc/runtime.h>
+#import <objc/message.h>
 @interface NSObject (TCCloudLaunchAccess)
 - (id)window;
 - (id)rootViewController;
 - (id)nextEventMatchingMask:(unsigned long long)mask untilDate:(id)date inMode:(id)mode dequeue:(BOOL)dequeue;
 @end
 extern void TCBeginCloudStartup(void *controller,void (*completion)(void *),void *context);
+extern BOOL TCGameMainOnStack(void),TCGameMainRangeKnown(void);
 static void (*previousFinish)(id,SEL);
 static void (*previousActive)(id,SEL,id),(*previousResign)(id,SEL,id);
 static void (*previousBackground)(id,SEL,id),(*previousForeground)(id,SEL,id);
@@ -17,12 +19,15 @@ static id launchScene;
 static BOOL earlyEvents;
 static BOOL (*previousPolicy)(id,SEL,NSInteger);
 static void (*previousAppFinish)(id,SEL);
+static id (*previousShared)(id,SEL);
+static NSUInteger sharedChecks;
 static double gateTime, releaseTime;
 static BOOL originalReturned;
 static void TCLaunchRecord(void) {
     if(![NSProcessInfo.processInfo.environment[@"TCI_LOCAL_CONTROL"] isEqualToString:@"1"])return;
     NSDictionary *record=@{@"schema":@1,@"waiting":@(waiting),@"release_requested":@(finished),
-        @"original_returned":@(originalReturned),@"early_event_pump":@(earlyEvents),@"gate_uptime":@(gateTime),@"release_uptime":@(releaseTime)};
+        @"original_returned":@(originalReturned),@"early_event_pump":@(earlyEvents),@"shared_checks":@(sharedChecks),
+        @"main_range_known":@(TCGameMainRangeKnown()),@"gate_uptime":@(gateTime),@"release_uptime":@(releaseTime)};
     NSData *data=[NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingSortedKeys error:NULL];
     NSURL *documents=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
     if(data&&documents)[data writeToURL:[documents URLByAppendingPathComponent:@"TCI-launch-barrier.json"] options:NSDataWritingAtomic error:NULL];
@@ -58,11 +63,31 @@ static void TCStartEarlyEvents(id app) {
     if(waiting)abort(); // A changed shim must not silently run unsynchronized.
 }
 static BOOL TCSetPolicy(id app,SEL selector,NSInteger policy) {
-    BOOL result=previousPolicy(app,selector,policy);TCStartEarlyEvents(app);return result;
+    BOOL result=previousPolicy(app,selector,policy);if(TCGameMainOnStack())TCStartEarlyEvents(app);return result;
 }
 static void TCAppFinish(id app,SEL selector) {
-    previousAppFinish(app,selector);TCStartEarlyEvents(app);
+    previousAppFinish(app,selector);if(TCGameMainOnStack())TCStartEarlyEvents(app);
 }
+static id TCSharedApplication(id cls,SEL selector) {
+    id app=previousShared(cls,selector);
+    if(!earlyEvents&&!finished&&!launchScene&&NSThread.isMainThread) {
+        sharedChecks++;
+        if(TCGameMainOnStack())TCStartEarlyEvents(app);
+    }
+    return app;
+}
+#if TCI_LAUNCH_TEST
+static BOOL loaderHadMain;
+__attribute__((constructor)) static void TCCheckLoaderStack(void) {
+    loaderHadMain=TCGameMainOnStack();
+    Class cls=objc_getClass("NSApplication");
+    if(cls) {
+        id app=((id(*)(id,SEL))objc_msgSend)(cls,NSSelectorFromString(@"sharedApplication"));
+        ((BOOL(*)(id,SEL,NSInteger))objc_msgSend)(app,NSSelectorFromString(@"setActivationPolicy:"),0);
+    }
+}
+int TCCloudTestLoaderGuard(void) { return loaderHadMain ? 1 : 0; }
+#endif
 static IMP TCReplace(Class cls,NSString *name,IMP replacement) {
     Method method=class_getInstanceMethod(cls,NSSelectorFromString(name));
     return method?method_setImplementation(method,replacement):NULL;
@@ -82,6 +107,7 @@ static IMP TCReplace(Class cls,NSString *name,IMP replacement) {
     if(app) {
         previousPolicy=(void *)TCReplace(app,@"setActivationPolicy:",(IMP)TCSetPolicy);
         previousAppFinish=(void *)TCReplace(app,@"finishLaunching",(IMP)TCAppFinish);
+        previousShared=(void *)TCReplace(object_getClass(app),@"sharedApplication",(IMP)TCSharedApplication);
     }
 }
 @end

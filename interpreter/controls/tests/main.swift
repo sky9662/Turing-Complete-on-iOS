@@ -265,4 +265,15 @@ var copiedA = copies.items[3];copiedA.id = editA.id;copiedA.x = editA.x;copiedA.
 check(copiedA == editA && copies.items[3].x != editA.x,"duplicate preserves action and appearance and offsets the new copy")
 let fullControls = (0..<64).map { _ in BCDTouchItem(id:UUID(),x:0.5,y:0.5,scale:1,action:.mouseMiddle) }
 check(TCEditorGeometry.duplicate(fullControls,selected:[fullControls[0].id],screen:CGSize(width:1000,height:1000),layoutScale:1,grid:false) == nil,"duplicate at capacity is all-or-nothing")
+check(TCBindingLookup.loaderProvided(name:"dyld_stub_binder",library:"/usr/lib/libSystem.B.dylib",table:0,legacy:true),"legacy nlist loader helper is recognized in its real namespace")
+check(TCBindingLookup.loaderProvided(name:"dyld_stub_binder",library:"/usr/lib/libSystem.B.dylib",table:2,legacy:true),"legacy binding loader helper is recognized")
+for (name,library,table,legacy) in [
+    ("_dyld_stub_binder","/usr/lib/libSystem.B.dylib",0,true),
+    ("dyld_stub_binder","@rpath/Other.dylib",0,true),
+    ("dyld_stub_binder","/usr/lib/libSystem.B.dylib",1,true),
+    ("dyld_stub_binder","/usr/lib/libSystem.B.dylib",0,false),
+    ("other_symbol","/usr/lib/libSystem.B.dylib",0,true)
+] {
+    check(!TCBindingLookup.loaderProvided(name:name,library:library,table:table,legacy:legacy),"loader recognition does not excuse ordinary, wrong-provider or unsupported imports")
+}
 print("Controls: \(checks) gesture, press, layout, coordinated sync, ARM64 input/path bounds and preservation checks PASS")

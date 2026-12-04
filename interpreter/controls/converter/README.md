@@ -11,6 +11,15 @@ Independent linked legacy fixtures compare against LIEF binding metadata;
 malformed and backward-delta fixtures run under ASan/UBSan. These reports do
 not execute the reported image or replace normal loader/signature checks.
 
+The preflight distinguishes the legacy linker-generated dyld_stub_binder from
+ordinary C APIs. Darwin dlsym adds a C underscore prefix, while this loader name
+has none. It is recognized only in legacy nlist/bind records with the fixed
+libSystem provider, which must actually open. No export, shim function, return
+value or address is fabricated; normal signing and the OS loader still bind the
+image. Other strong symbols retain their existing namespace/export checks.
+References: [Apple dlsym implementation](https://github.com/apple-oss-distributions/dyld/blob/main/dyld/DyldAPIs.cpp)
+and [LLVM lazy-binding linker helper](https://github.com/llvm/llvm-project/blob/main/lld/MachO/SyntheticSections.cpp).
+
 The C API ports the public runtime/prepare_copy.py algorithm to a statically
 compiled library. It rewrites a known unencrypted thin ARM64 chained-fixup image
 and the independently assembled bundled trampoline into unsigned bytes. It
