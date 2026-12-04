@@ -1,6 +1,30 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Copyright 2026 sky9662
 import Foundation
+import UIKit
+import SwiftUI
+
+@_cdecl("TCBeginCloudStartup")
+public func TCBeginCloudStartup(_ opaque:UnsafeMutableRawPointer,
+    _ completion:@convention(c) (UnsafeMutableRawPointer?) -> Void,_ context:UnsafeMutableRawPointer?) {
+    guard Thread.isMainThread else { return }
+    MainActor.assumeIsolated {
+        let parent=Unmanaged<UIViewController>.fromOpaque(opaque).takeUnretainedValue()
+        let host=UIHostingController(rootView:TCCloudView(startup:true))
+        parent.addChild(host);host.view.frame=parent.view.bounds
+        host.view.autoresizingMask=[.flexibleWidth,.flexibleHeight];host.view.layer.zPosition=90010
+        parent.view.addSubview(host.view);host.didMove(toParent:parent)
+        var timer:Timer?
+        if ProcessInfo.processInfo.environment["TCI_LOCAL_CONTROL"] == "1" {
+            timer=Timer.scheduledTimer(withTimeInterval:0.1,repeats:true) { _ in TCReadLocalControlWhileStarting() }
+        }
+        TCCloudModel.shared.beginStartup {
+            timer?.invalidate();timer=nil
+            host.willMove(toParent:nil);host.view.removeFromSuperview();host.removeFromParent()
+            completion(context)
+        }
+    }
+}
 
 // Called by the signed event framework's +load, before the game enters main.
 // Deliberately file-only: no UI, Keychain queries, network, Steam session or
@@ -14,8 +38,9 @@ public func TCApplyPendingCloudBeforeGame() {
        || FileManager.default.fileExists(atPath: store.appendingPathComponent("transaction.json").path) else { return }
     var phase = "begin"
     do {
-        let applied = try TCCloudStore.applyPending(game: game, store: store, trace: { phase = $0 })
-        try (applied ? "Cloud download applied before game startup. The previous save folder is backed up." : "No queued download.")
+        phase = "recovery"
+        try TCCloudStore.recoverInterrupted(game:game,store:store)
+        try "Steam Cloud will be compared before game startup. Queued downloads require a fresh comparison."
             .write(to: store.appendingPathComponent("startup-status.txt"), atomically: true, encoding: .utf8)
     } catch {
         let record = TCCloudDiagnostic(phase: phase, reason: cloudDiagnosticReason(error))

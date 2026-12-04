@@ -50,11 +50,32 @@ stdout, public source or corresponding-source archive. Transfer URLs must use
 HTTPS; the normal TLS/ATS checks remain enabled. File downloads are bounded
 while streaming and verified against Steam's SHA-1. Local manifests use SHA-256.
 
-The UI first compares, then requires a direction choice before transferring.
+The startup barrier intercepts the pinned MIT ShimSceneDelegate's
+finishMacLaunch after UIWindow exists, before the Mac launch callbacks and
+game-fiber continuation. UIKit stays responsive during sign-in and transfer.
+Mac activation/background callbacks wait too; the pinned original replays
+activation and resumes the game through its normal run-loop timer after release.
+No network or Keychain access is performed in +load: it only recovers an
+interrupted directory swap. Old pending downloads cannot be applied without a
+fresh authenticated comparison. The native barrier fixture tests delayed/no
+completion, suppressed lifecycle callbacks and once-only release.
+
+The UI compares first and transfers in the user's selected direction. The
+default asks on differences; users may remember cloud-to-device or
+device-to-cloud for future launches. New accounts reset that preference to Ask.
+The game waits for a successful, freshly verified comparison or transfer and
+save application, with complete local backups. Failure leaves the startup page
+open. Only an explicit, confirmed Play offline choice bypasses sync. A pull
+requested while playing is staged for the next startup comparison. Direction
+options appear above the collapsed file details. Physical-device startup,
+interrupted-network and account-change tests remain separate from compilation.
+
 It handles only levels.txt and schematics/**/circuit.data. settings.txt, local.txt,
 control layouts, games, assets and credentials are excluded. Known Steam root
 names map only to this app's own Turing Complete save folder. Multiple cloud
-roots require a choice; unknown/empty roots are held rather than guessed.
+roots require a choice; unknown active save roots are held rather than guessed.
+An entirely empty cloud and empty local progress require no transfer. Initial
+upload of existing local progress without a verified remote save root is held.
 There is no deletion propagation or automatic background upload in this version.
 
 ## Content primitives

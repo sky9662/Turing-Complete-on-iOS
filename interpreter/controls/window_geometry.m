@@ -94,6 +94,29 @@ void TCRefreshGameGeometry(void) {
         });
     }
 }
+void TCWindowGeometryWriteStatus(void) {
+#if TARGET_OS_IPHONE
+    if(!NSThread.isMainThread)return;
+    TCRefreshGameGeometry();
+    Class cls=objc_getClass("NSApplication");if(!cls)return;
+    id app=[cls sharedApplication];NSMutableArray *windows=[NSMutableArray new];
+    for(id window in [app windows]) {
+        id view=[window contentView];UIView *host=[view hostView];if(!host)continue;
+        CGRect logical=[window frame],content=[view bounds],actual=host.bounds;
+        UIView *root=host.window.rootViewController.view;
+        [windows addObject:@{@"window_width":@(logical.size.width),@"window_height":@(logical.size.height),
+            @"content_width":@(content.size.width),@"content_height":@(content.size.height),
+            @"host_width":@(actual.size.width),@"host_height":@(actual.size.height),
+            @"root_width":@(root.bounds.size.width),@"root_height":@(root.bounds.size.height),
+            @"scale":@(TCGeometryScale(view)),@"orientation":@(host.window.windowScene.interfaceOrientation)}];
+        if(windows.count>=16)break;
+    }
+    NSDictionary *record=@{@"schema":@1,@"windows":windows};
+    NSData *data=[NSJSONSerialization dataWithJSONObject:record options:NSJSONWritingSortedKeys error:NULL];
+    NSURL *documents=[NSFileManager.defaultManager URLsForDirectory:NSDocumentDirectory inDomains:NSUserDomainMask].firstObject;
+    if(data&&documents)[data writeToURL:[documents URLByAppendingPathComponent:@"TCI-window-geometry.json"] options:NSDataWritingAtomic error:NULL];
+#endif
+}
 #if TARGET_OS_IPHONE
 static void (*previousLayout)(id,SEL);
 static void TCGeometryLayout(id controller,SEL selector) {

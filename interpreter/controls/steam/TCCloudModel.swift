@@ -20,6 +20,12 @@ struct TCCloudRow: Identifiable {
     var description: String { same ? "Identical" : local == nil ? "Only in Steam Cloud" : remote == nil ? "Only on this device" : "Different — choose which copy to keep" }
 }
 
+enum TCCloudDirection: String, CaseIterable, Identifiable {
+    case ask, cloud, device
+    var id: String { rawValue }
+    var title: String { switch self { case .ask: return "Ask when saves differ"; case .cloud: return "Steam Cloud to this device"; case .device: return "This device to Steam Cloud" } }
+}
+
 @MainActor final class TCCloudModel: ObservableObject {
     static let shared = TCCloudModel()
     static let appID: UInt32 = 1444480
@@ -38,6 +44,14 @@ struct TCCloudRow: Identifiable {
     @Published var roots: [String] = []
     @Published var selectedRoot: String = "" { didSet { if !busy { rows = []; audited = nil } } }
     @Published var pending = FileManager.default.fileExists(atPath: TCCloudModel.store.appendingPathComponent("pending.json").path)
+    @Published var startupBlocked = false
+    @Published var startupCompleted = false
+    @Published var startupOffline = false
+    @Published var launchDirection = TCCloudDirection(rawValue:UserDefaults.standard.string(forKey:"TCCloudLaunchDirection") ?? "ask") ?? .ask {
+        didSet { UserDefaults.standard.set(launchDirection.rawValue,forKey:"TCCloudLaunchDirection") }
+    }
+    private var startupResume: (() -> Void)?
+    var canSync: Bool { !busy && audited != nil }
     private let session = SteamSession()
     private let qr = SteamQRAuth()
     private let credentials = SteamCredentialAuth()
@@ -54,12 +68,41 @@ struct TCCloudRow: Identifiable {
         }
     }
 
+    func beginStartup(resume:@escaping () -> Void) {
+        guard startupResume == nil, !startupCompleted else { return }
+        startupResume=resume;startupBlocked=true
+        if account != nil { compare() } else { message="Sign in to sync progress before the game starts, or explicitly choose to play offline." }
+        writeTestStatus()
+    }
+    private func finishStartup(offline:Bool=false) {
+        guard startupBlocked, !busy, let resume=startupResume else { return }
+        startupCompleted=true;startupOffline=offline;startupBlocked=false;startupResume=nil
+        writeTestStatus();resume()
+    }
+    func continueOffline() { guard !busy else { return };finishStartup(offline:true) }
+    private func afterStartupComparison() {
+        guard startupBlocked, !busy, audited != nil else { return }
+        if rows.allSatisfy(\.same) {
+            do { try cancelPending();finishStartup() } catch { message=friendly(error) }
+            return
+        }
+        let testPull=ProcessInfo.processInfo.environment["TCI_LOCAL_CONTROL"] == "1" && ProcessInfo.processInfo.environment["TCI_CLOUD_PULL"] == "1"
+        if launchDirection == .cloud || testPull { download() }
+        else if launchDirection == .device { upload() }
+    }
+    private func verifyStartup(_ previous:SteamCloudListing, direction:TCCloudDirection) async throws {
+        try await current(previous)
+        let local=try await stableLocal(), verified=try mapped(previous,local,root:selectedRoot)
+        let matches=verified.allSatisfy { direction == .cloud ? ($0.remote == nil || $0.same) : ($0.local == nil || $0.same) }
+        guard matches else { throw TCCloudError.invalid("The selected sync direction has not been verified. The game is waiting; compare again.") }
+        rows=verified;audited=previous
+    }
     func beginQR() {
         guard !busy, account == nil else { return }
         busy = true; authenticating = true; message = "Approve this sign-in in your Steam app."
         qr.onNewChallenge = { [weak self] image, link in self?.qrImage = image; self?.qrLink = URL(string: link) }
         signInTask = Task {
-            defer { busy = false; authenticating = false; qrImage = nil; qrLink = nil; signInTask = nil; qr.cancel() }
+            defer { busy = false; authenticating = false; qrImage = nil; qrLink = nil; signInTask = nil; qr.cancel(); if startupBlocked && account != nil { compare() } }
             do {
                 qrImage = try await qr.beginQRAuth()
                 if case .showingQR(_, let link) = qr.authState { qrLink = URL(string: link) }
@@ -70,7 +113,7 @@ struct TCCloudRow: Identifiable {
                 // download. The staged bytes and record remain in local history.
                 try cancelPending()
                 try TCSteamTokens(account: token.accountName, refresh: token.refreshToken, access: token.accessToken).save()
-                account = token.accountName; rows = []; audited = nil
+                account = token.accountName; launchDirection = .ask; rows = []; audited = nil
                 message = "Signed in. Compare saves before choosing a sync direction."
             } catch is CancellationError { message = "Sign-in cancelled. Your saves are unchanged." }
             catch { message = friendly(error) }
@@ -84,6 +127,7 @@ struct TCCloudRow: Identifiable {
                 guardTask?.cancel(); guardTask = nil; guardSubmitting = false
                 credentials.reset(); guardPrompt = nil
                 busy = false; authenticating = false; signInTask = nil
+                if startupBlocked && account != nil { compare() }
             }
             do {
                 guardPrompt = try await credentials.begin(username: username, password: password)
@@ -96,7 +140,7 @@ struct TCCloudRow: Identifiable {
                 try Task.checkCancellation()
                 try cancelPending()
                 try TCSteamTokens(account: token.accountName, refresh: token.refreshToken, access: token.accessToken).save()
-                account = token.accountName; rows = []; audited = nil
+                account = token.accountName; launchDirection = .ask; rows = []; audited = nil
                 message = "Signed in. Compare saves before choosing a sync direction."
             } catch is CancellationError { message = "Sign-in cancelled. Your saves are unchanged." }
             catch { message = friendly(error) }
@@ -177,16 +221,22 @@ struct TCCloudRow: Identifiable {
         guard !busy, account != nil else { return }
         busy = true; rows = []; message = "Comparing saves…"
         Task {
-            defer { busy = false; writeTestStatus() }
+            defer { busy = false; writeTestStatus(); afterStartupComparison() }
             do {
+                if startupBlocked && !FileManager.default.fileExists(atPath:Self.game.path) { try FileManager.default.createDirectory(at:Self.game,withIntermediateDirectories:true) }
                 let remote = try await listing(), local = try await stableLocal()
                 testListing = remote
                 let choices = Set(remote.files.filter { $0.persistState == 0 }.compactMap { file -> String? in
                     guard let path = TCCloudStore.localPath(file.path) else { return nil }; return String(file.path.dropLast(path.count))
                 }).sorted()
                 roots = choices
+                if choices.isEmpty && remote.files.allSatisfy({ $0.persistState != 0 }) {
+                    rows=[];audited=local.files.isEmpty ? remote : nil
+                    message=local.files.isEmpty ? "Steam Cloud and this device have no saved progress yet." : "Steam Cloud has no saved progress or verified save folder yet. Local progress is preserved. You can explicitly choose to play offline."
+                    await session.disconnectGracefully();return
+                }
                 if choices.count == 1 { selectedRoot = choices[0] }
-                guard choices.contains(selectedRoot) else { audited = nil; message = choices.isEmpty ? "No supported cloud save folder was found. First sync this game with Steam on your computer; no save names will be guessed." : "This game has cloud saves for several platforms. Choose one folder and compare again."; await session.disconnectGracefully(); return }
+                guard choices.contains(selectedRoot) else { audited = nil; message = choices.isEmpty ? "No supported cloud save folder was found. No supported save path was returned by Steam. Your saves are preserved." : "This game has cloud saves for several platforms. Choose one folder and compare again."; await session.disconnectGracefully(); return }
                 rows = try mapped(remote, local, root: selectedRoot); audited = remote
                 let different = rows.filter { !$0.same }.count
                 message = different == 0 ? "The selected progress files match Steam Cloud." : "\(different) files differ. Choose which copy to use. Both sides are backed up before replacement."
@@ -204,20 +254,31 @@ struct TCCloudRow: Identifiable {
         guard !busy, let previous = audited else { return }
         busy = true; message = "Downloading and checking Steam Cloud saves…"
         Task {
-            defer { busy = false; writeTestStatus() }
+            var ready=false
+            defer { busy = false; writeTestStatus(); if ready { finishStartup() } }
             do {
                 try await current(previous)
                 let local = try await stableLocal()
                 let records = try mapped(previous, local, root: selectedRoot)
                 var incoming: [String: Data] = [:]
                 for row in records where !row.same { if let remote = row.remote { incoming[row.path] = try await fetch(remote) } }
-                guard !incoming.isEmpty else { message = "No cloud files need downloading."; await session.disconnectGracefully(); return }
+                if incoming.isEmpty {
+                    if startupBlocked { try cancelPending();try await verifyStartup(previous,direction:.cloud);ready=true }
+                    message="The Steam Cloud copy is verified. Local-only saves are kept."
+                    await session.disconnectGracefully();return
+                }
                 try await current(previous)
                 guard try TCCloudStore.capture(Self.game) == local else { throw TCCloudError.invalid("Local progress changed during the download. The cloud and local saves are preserved; compare again.") }
                 try cancelPending()
                 try TCCloudStore.stage(incoming, expected: local, account: String(session.steamID), store: Self.store)
                 pending = true; rows = []; audited = nil
-                message = "Download verified and prepared. Fully close and reopen the game to apply it. If local progress changes first, the update will be held for another comparison."
+                if startupBlocked {
+                    guard try TCCloudStore.applyPending(game:Self.game,store:Self.store) else { throw TCCloudError.invalid("The verified download was not applied. The game is waiting.") }
+                    pending=false;try await verifyStartup(previous,direction:.cloud);ready=true
+                    message="Steam Cloud progress is verified and applied before game startup. Your previous copy is backed up."
+                } else {
+                    message="Download prepared. At the next full launch, Steam Cloud will be compared and synced before the game continues."
+                }
             } catch { message = friendly(error) }
             await session.disconnectGracefully()
         }
@@ -239,7 +300,9 @@ struct TCCloudRow: Identifiable {
         let status: [String: Any] = ["schema": 1, "signed_in": account != nil,
             "busy": busy, "pending": pending, "message": message, "roots": roots,
             "selected_root": selectedRoot, "cloud_files": files,
-            "different_files": rows.filter { !$0.same }.count]
+            "different_files": rows.filter { !$0.same }.count,
+            "startup_blocked":startupBlocked,"startup_completed":startupCompleted,"startup_offline":startupOffline,
+            "launch_direction":launchDirection.rawValue]
         guard let raw = try? JSONSerialization.data(withJSONObject: status, options: [.sortedKeys]), raw.count <= 8 * 1024 * 1024 else { return }
         let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
         try? raw.write(to: URL(fileURLWithPath: home).appendingPathComponent("Documents/TCCloud-status.json"), options: .atomic)
@@ -331,16 +394,22 @@ struct TCCloudRow: Identifiable {
     }
     func cancelContentProbe() { contentProbeTask?.cancel() }
     func upload() {
-        guard !busy, !pending, let previous = audited else { return }
+        guard !busy, (!pending || startupBlocked), let previous = audited else { return }
         busy = true; message = "Backing up both copies before upload…"
         Task {
-            defer { busy = false }
+            var ready=false
+            defer { busy = false;writeTestStatus();if ready { finishStartup() } }
             var batchID: UInt64 = 0
             do {
+                if startupBlocked { try cancelPending() }
                 try await current(previous)
                 let local = try await stableLocal(), records = try mapped(previous, local, root: selectedRoot)
                 let wanted = records.filter { !$0.same && $0.local != nil }
-                guard !wanted.isEmpty else { message = "No local files need uploading."; await session.disconnectGracefully(); return }
+                guard !wanted.isEmpty else {
+                    if startupBlocked { try await verifyStartup(previous,direction:.device);ready=true }
+                    message="This device checkpoint is verified in Steam Cloud."
+                    await session.disconnectGracefully();return
+                }
                 let backup = Self.store.appendingPathComponent("upload-backup-" + UUID().uuidString)
                 try TCCloudStore.writeFiles(local.files, root: backup.appendingPathComponent("device"))
                 var oldCloud: [String: Data] = [:]
@@ -375,6 +444,7 @@ struct TCCloudRow: Identifiable {
                 try await completeBatch(batchID, success: true); batchID = 0
                 let final = try await listing()
                 guard wanted.allSatisfy({ row in final.files.contains { $0.persistState == 0 && $0.path == (row.remote?.path ?? selectedRoot + row.path) && $0.sha == Data(Insecure.SHA1.hash(data: row.local!)) } }) else { throw TCCloudError.invalid("Steam has not confirmed the uploaded hashes. Compare again; both backups are preserved.") }
+                if startupBlocked { try await verifyStartup(final,direction:.device);ready=true }
                 rows = []; audited = nil; message = "Upload confirmed by Steam Cloud. The saved checkpoint and previous cloud copies are kept in local backups."
             } catch {
                 if batchID != 0 { try? await completeBatch(batchID, success: false) }
@@ -403,6 +473,7 @@ struct TCCloudRow: Identifiable {
 }
 
 struct TCCloudView: View {
+    var startup = false
     @ObservedObject var model = TCCloudModel.shared
     @Environment(\.dismiss) var dismiss
     @State private var choice: Bool?
@@ -410,6 +481,7 @@ struct TCCloudView: View {
     @State private var username = ""
     @State private var password = ""
     @State private var guardCode = ""
+    @State private var confirmOffline = false
     private var credentialFields: some View {
         Group {
             TextField("Steam account name", text: $username)
@@ -456,6 +528,12 @@ struct TCCloudView: View {
     var body: some View {
         NavigationStack {
             List {
+                Section("Sync before starting the game") {
+                    Picker("When progress differs",selection:$model.launchDirection) {
+                        ForEach(TCCloudDirection.allCases) { Text($0.title).tag($0) }
+                    }.disabled(model.busy)
+                    Text("The game waits for verified sync. Choose Ask to review differences each launch, or remember a sync direction. Missing files are kept on both sides.").font(.footnote)
+                }
                 loginSection
                 if model.account != nil {
                     Section("Progress saves") {
@@ -466,20 +544,29 @@ struct TCCloudView: View {
                             }.disabled(model.busy)
                         }
                         Button("Compare saves") { model.compare() }.disabled(model.busy)
-                        ForEach(model.rows) { row in VStack(alignment: .leading) { Text(row.path); Text(row.description).font(.caption).foregroundStyle(.secondary) } }
-                        if model.rows.contains(where: { !$0.same && $0.remote != nil }) { Button("Use Steam Cloud saves on this device") { choice = true; confirm = true }.disabled(model.busy) }
-                        if model.rows.contains(where: { !$0.same && $0.local != nil }) { Button("Send this device's saves to Steam Cloud") { choice = false; confirm = true }.disabled(model.busy || model.pending) }
-                        if model.pending { Text("A verified download is waiting for the next full app launch."); Button("Keep current progress; cancel pending download") { do { try model.cancelPending() } catch { model.message = "The pending record could not be changed. All copies are preserved." } }.disabled(model.busy) }
+                        Button("Use Steam Cloud saves on this device") { choice = true; confirm = true }.disabled(!model.canSync)
+                        Button("Send this device's saves to Steam Cloud") { choice = false; confirm = true }.disabled(!model.canSync || (model.pending && !model.startupBlocked))
+                        DisclosureGroup("File details (\(model.rows.count))") {
+                            ForEach(model.rows) { row in VStack(alignment: .leading) { Text(row.path); Text(row.description).font(.caption).foregroundStyle(.secondary) } }
+                        }
+                        if model.pending { Text("A verified download is waiting for a fresh startup comparison."); Button("Keep current progress; cancel pending download") { do { try model.cancelPending() } catch { model.message = "The pending record could not be changed. All copies are preserved." } }.disabled(model.busy) }
                     }
                     Section { Button("Sign out") { model.signOut() }.disabled(model.busy) }
                 }
-                Section { Text("Only level progress and circuit saves are synced. Settings and touch layouts stay on this device. Missing files are kept on both sides. Steam Cloud may replace an older save; compare before switching devices. Downloads apply at the next full app launch after a local backup and another progress check.").font(.footnote) }
-            }.navigationTitle("Steam Cloud").toolbar { Button("Done") { dismiss() }.disabled(model.busy) }
+                if startup {
+                    Section { Button("Play offline without syncing",role:.destructive) { confirmOffline=true }.disabled(model.busy) }
+                }
+                Section { Text("Only level progress and circuit saves are synced. Settings stay local; touch layouts have a separate optional iCloud setting. Downloads are applied after backup while the game waits at startup. A download requested during play waits for the next launch and a fresh comparison.").font(.footnote) }
+            }.navigationTitle(startup ? "Sync before playing" : "Steam Cloud").toolbar { if !startup { Button("Done") { dismiss() }.disabled(model.busy) } }
             .interactiveDismissDisabled(model.busy)
             .confirmationDialog(choice == true ? "Use Steam Cloud progress?" : "Replace Steam Cloud with this device's checkpoint?", isPresented: $confirm, titleVisibility: .visible) {
-                Button(choice == true ? "Download and prepare for next launch" : "Back up and upload iPad checkpoint") { if choice == true { model.download() } else { model.upload() } }
+                Button(choice == true ? (startup ? "Sync, then start game" : "Prepare for next launch") : "Back up and upload this device's checkpoint") { if choice == true { model.download() } else { model.upload() } }
                 Button("Cancel", role: .cancel) {}
             } message: { Text(choice == true ? "Current progress is backed up before applying the download. Local-only saves are kept." : "Existing cloud files will be backed up locally before replacement. Steam-only files are kept.") }
+            .confirmationDialog("Start without Steam Cloud sync?",isPresented:$confirmOffline,titleVisibility:.visible) {
+                Button("Play offline this time",role:.destructive) { model.continueOffline() }
+                Button("Keep waiting",role:.cancel) {}
+            } message: { Text("The game will use this device's current progress. No queued cloud download will be applied automatically.") }
         }.preferredColorScheme(.dark)
             .onDisappear { password = ""; guardCode = "" }
     }

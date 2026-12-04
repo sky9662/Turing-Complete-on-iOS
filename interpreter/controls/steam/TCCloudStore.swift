@@ -150,11 +150,9 @@ enum TCCloudStore {
         guard record.count <= 1024 * 1024 else { throw TCCloudError.invalid("The pending manifest exceeds the startup size limit.") }
         try record.write(to: store.appendingPathComponent("pending.json"), options: .atomic)
     }
-    // This function runs before the game's main entry point, with no network or
-    // account access. A directory swap retains the entire original as a backup.
-    // The marker lets a later launch recover interruption between the two moves.
-    static func applyPending(game: URL, store: URL, trace: (String) -> Void = { _ in }) throws -> Bool {
-        trace("recovery")
+    // Recovery is file-only and can run before main. It never applies pending
+    // downloads without a fresh authenticated comparison at the launch barrier.
+    static func recoverInterrupted(game: URL, store: URL) throws {
         let marker = store.appendingPathComponent("transaction.json")
         if fm.fileExists(atPath: marker.path) {
             let recovery = try JSONDecoder().decode(TCCloudPending.self, from: bounded(marker))
@@ -166,6 +164,13 @@ enum TCCloudStore {
             try fm.moveItem(at: marker, to: store.appendingPathComponent("interrupted-" + UUID().uuidString + ".json"))
             throw TCCloudError.invalid("An interrupted cloud update was preserved. Compare again.")
         }
+    }
+    // Apply while the game is parked at the launch barrier. The complete old
+    // directory is retained and a journal protects the two-move transaction.
+    static func applyPending(game: URL, store: URL, trace: (String) -> Void = { _ in }) throws -> Bool {
+        trace("recovery")
+        try recoverInterrupted(game:game,store:store)
+        let marker = store.appendingPathComponent("transaction.json")
         let url = store.appendingPathComponent("pending.json")
         guard fm.fileExists(atPath: url.path) else { return false }
         trace("read-pending")

@@ -294,6 +294,12 @@ public func TCInstallTouchControls(_ opaque: UnsafeMutableRawPointer) {
 public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double) -> Int32 {
     guard Thread.isMainThread, x.isFinite, y.isFinite, (0...1).contains(x), (0...1).contains(y) else { return 0 }
     return MainActor.assumeIsolated {
+        if action == 27 { TCCloudModel.shared.writeTestStatus();return 1 }
+        if TCCloudModel.shared.startupBlocked {
+            if action == 21 { TCCloudModel.shared.compare();return 1 }
+            if action == 26 { return TCCloudModel.shared.testDownload() ? 1 : 0 }
+            return 0
+        }
         guard let view = tcActiveControls else { return 0 }
         let model = view.model
         switch action {
@@ -348,6 +354,7 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
         case 42: guard TCCloudModel.shared.testContentDownload(install:true) else { return 0 }
         case 43: TCControlReset(); model.menu = false; model.layoutSettings = y >= 0.5
         case 44: guard TCConversionProbe.start() else { return 0 }
+        case 45: TCWindowGeometryWriteStatus()
         case 28: model.setFullScreenTrackpad(y >= 0.5)
         case 29:
             guard !TCCloudModel.shared.busy else { return 0 }

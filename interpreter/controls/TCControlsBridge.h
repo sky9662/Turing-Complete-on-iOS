@@ -12,6 +12,8 @@ void TCControlMouseStatus(void);
 void TCControlText(const char *utf8);
 void TCPerformanceBegin(void);
 void TCPerformanceEnd(void);
+void TCReadLocalControlWhileStarting(void);
+void TCWindowGeometryWriteStatus(void);
 int TCAudioProbeStart(void);
 int TCAudioProbeStartCase(int selected);
 int TCMemoryProbeWrite(void);

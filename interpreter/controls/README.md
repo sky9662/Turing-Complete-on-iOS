@@ -13,6 +13,22 @@ Marquee selection moves a group with one shared delta and resizes it while
 retaining scale ratios; locked items stay unchanged. Existing layouts are not
 repositioned when these features are enabled.
 
+Selected controls can be resized with two fingers, using a gesture-start
+snapshot and a common clamp so group size ratios are retained. Cancellation
+restores that snapshot. Duplicate creates fresh IDs, keeps the originals and
+selects the offset copies; the 64-control limit rejects the whole operation.
+Save as new asks for a unique name. Finishing edits to a saved layout offers
+explicit update, named new copy, or current controls without replacing the
+saved profile. Current controls are persisted separately from named profiles.
+
+The app-local window adapter keeps the pinned AppKit shim's stored window/view
+rectangles consistent with UIKit's actual host bounds. Missing backing-rectangle
+conversions use the actual display scale. Layout, polling and presentation check
+for changes; notifications are coalesced rather than emitted every frame.
+No orientation or viewport is forced. Independent native fixtures cover stale
+logical size, portrait/landscape/fold-size changes, 2x/3x backing conversion and
+notification coalescing. A host pass is separate from device/Duo verification.
+
 Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games)
 
 Pinned upstream: `8c784fe01359ece82158567676948628f5f41099`.
@@ -89,8 +105,8 @@ positioning and the game's custom cursors; controls keep the same input mapping.
 The versioned, bounded JSON store writes atomically and retains a valid previous
 configuration as .backup. An unreadable/newer file is preserved in read-only mode.
 Named layouts, labels, shapes, opacity, scale and pointer speed survive restart.
-The separate steam/ adapter adds an optional native Steam Cloud panel. It has
-its own Keychain service, staging, backups and explicit direction choices;
+The separate steam/ adapter adds native Steam sign-in and a startup sync page.
+It has its own Keychain service, staging, backups and direction choices;
 see steam/README.md for its development status and verification limits.
 
 Build on an Apple SDK host: `bash interpreter/controls/build.sh OUTPUT_DIRECTORY`.
