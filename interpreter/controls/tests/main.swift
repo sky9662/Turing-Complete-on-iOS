@@ -227,6 +227,8 @@ do { _ = try TCMachOInput.arm64(arm64eFixture); preconditionFailure("untested su
 for (source,destination) in [
     ("/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit","@executable_path/Frameworks/AppKitShim.framework/AppKitShim"),
     ("/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation","/System/Library/Frameworks/Foundation.framework/Foundation"),
+    ("/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit","/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit"),
+    ("/System/Library/Frameworks/IOKit.framework/IOKit","/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit"),
     ("@rpath/game_engine.dylib","@executable_path/Frameworks/game_engine.dylib"),
     ("@loader_path/libsteam_api.dylib","@executable_path/Frameworks/libsteam_api.dylib"),
     ("/usr/lib/libSystem.B.dylib","/usr/lib/libSystem.B.dylib"),

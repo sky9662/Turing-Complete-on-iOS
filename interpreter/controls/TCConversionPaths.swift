@@ -23,6 +23,11 @@ enum TCConversionPaths {
         if ["AppKit","Cocoa","OpenGL"].contains(executable) {
             return "@executable_path/Frameworks/\(executable)Shim.framework/\(executable)Shim"
         }
+        // The pinned iOS SDK's IOKit install name remains versioned. Unlike
+        // Foundation, removing Versions/A would name an absent SDK library.
+        if executable == "IOKit", parts.count == 2 || parts[2] == "A" {
+            return prefix+"IOKit.framework/Versions/A/IOKit"
+        }
         return prefix+framework+"/"+executable
     }
     static func mappings(_ data: Data) throws -> [(String,String)] {
