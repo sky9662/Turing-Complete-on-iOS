@@ -253,10 +253,12 @@ struct TCCloudRow: Identifiable {
 
     // Explicitly opted-in, paired-USB development probe of this app's normal
     // authenticated content path. Only a manifest and one bounded verified
-    // chunk are read into memory; no install tree or Cloud upload is performed.
-    func testContentDownload() -> Bool {
+    // chunk are read into memory. Separate full-install opt-in writes only a
+    // verified staging tree; neither route performs conversion or Cloud upload.
+    func testContentDownload(install:Bool=false) -> Bool {
         let environment=ProcessInfo.processInfo.environment
         guard environment["TCI_LOCAL_CONTROL"] == "1",environment["TCI_CONTENT_PROBE"] == "1",
+              !install || environment["TCI_CONTENT_INSTALL"] == "1",
               !busy,!authenticating,!pending,account != nil,contentProbeTask == nil else { return false }
         let documents=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
         let configURL=documents.appendingPathComponent("TCContent-selection.json")
@@ -282,6 +284,24 @@ struct TCCloudRow: Identifiable {
                 let plan=try await client.manifest(selection,host:host)
                 let chunks=plan.manifest.files.flatMap(\.chunks)
                 write(["schema":1,"phase":"manifest_verified","success":false,"files":plan.manifest.files.count,"chunks":chunks.count])
+                if install {
+                    var lastUpdate=Date.distantPast
+                    let payload=try await SteamContentInstall.prepare(plan,download:client,support:Self.support) { progress in
+                        let now=Date()
+                        if now.timeIntervalSince(lastUpdate)>=0.5 || progress.verifiedFiles==progress.totalFiles {
+                            lastUpdate=now
+                            write(["schema":1,"phase":"downloading","success":false,
+                                "verified_files":progress.verifiedFiles,"total_files":progress.totalFiles,
+                                "verified_bytes":progress.verifiedBytes,"total_bytes":progress.totalBytes,
+                                "network_chunks":progress.networkChunks,"local_chunks":progress.localChunks])
+                        }
+                    }
+                    write(["schema":1,"phase":"download_ready","success":true,"files":plan.manifest.files.count,
+                        "chunks":chunks.count,"depot_id":selection.depotID,"manifest_id":String(gid),
+                        "verified_files":plan.manifest.files.filter { !$0.isDirectory && !$0.isSymlink }.count,
+                        "verified_bytes":plan.manifest.totalUncompressedSize,"payload_folder":payload.lastPathComponent])
+                    return
+                }
                 guard let chunk=chunks.filter({ $0.uncompressedSize>=256 && $0.uncompressedSize<=2*1024*1024 }).min(by:{$0.uncompressedSize<$1.uncompressedSize}) else { throw SteamError.invalidMessage }
                 let raw=try await client.chunk(chunk,from:plan)
                 write(["schema":1,"phase":"chunk_verified","success":true,"files":plan.manifest.files.count,
@@ -299,7 +319,10 @@ struct TCCloudRow: Identifiable {
                 case SteamError.decompressionFailed:reason="Content container decoding failed."
                 case SteamError.checksumMismatch:reason="Downloaded bytes failed integrity checks."
                 case SteamError.authenticationFailed:reason="Steam session/content authorization was declined."
-                default:reason="Content request failed; no install files were changed."
+                case SteamError.insufficientDiskSpace:reason="Not enough free storage for this staged game version."
+                case SteamInstallError.io(let operation,let code):reason="Staging could not \(operation) (code \(code))."
+                case SteamInstallError.invalid(let message):reason=message
+                default:reason="Content request failed; the working game is preserved."
                 }
                 write(["schema":1,"phase":"failed","success":false,"reason":reason])
             }

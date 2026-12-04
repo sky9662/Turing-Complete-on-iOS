@@ -300,6 +300,7 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
         case 39: TCCloudModel.shared.cancelContentProbe()
         case 40: TCControlMouse(2,y >= 0.5 ? 1 : 0)
         case 41: TCControlMouseStatus()
+        case 42: guard TCCloudModel.shared.testContentDownload(install:true) else { return 0 }
         case 28: model.setFullScreenTrackpad(y >= 0.5)
         case 29:
             guard !TCCloudModel.shared.busy else { return 0 }

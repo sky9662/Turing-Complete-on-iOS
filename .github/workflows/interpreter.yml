@@ -54,6 +54,8 @@ jobs:
           sudo apt-get install --no-install-recommends -y clang liblzma-dev zlib1g-dev
           python3 interpreter/controls/steam/prepare_zstd.py "$RUNNER_TEMP/chunk-decoder"
           python3 interpreter/controls/tests/test_chunk_decoder.py "$RUNNER_TEMP/chunk-decoder"
+          clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined interpreter/controls/steam/SecureInstallTree.c interpreter/controls/tests/secure_tree.c -o "$RUNNER_TEMP/secure-tree-test"
+          "$RUNNER_TEMP/secure-tree-test"
   vixl-reference:
     if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
     runs-on: ubuntu-24.04

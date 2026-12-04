@@ -59,6 +59,33 @@ There is no deletion propagation or automatic background upload in this version.
 
 ## Content primitives
 
+`SteamContentInstall` downloads into a separate app-private staging tree. Two
+workers verify existing complete files and individual chunk ranges before
+reusing bytes; mismatches download again through the same mandatory checksum
+pipeline. Every file receives a complete streaming SHA-1 check and a second
+final audit. Directory/file descriptors use component-by-component openat with
+no-follow flags; nonregular, differently owned and multiply linked file inodes
+are rejected before truncation. Filesystem aliases and changed path identities
+are rejected. Validated Mac symlinks are created last. The prior ready record
+is archived at resume, and a new receipt is published only after completion.
+The working game and its saves are outside this staging root.
+
+This fixed-version installer currently limits output to 2 GiB and chunks to
+4 MiB, reserves free-space headroom and credits existing allocated cache bytes.
+Network/storage failure or cancellation preserves partial staging for rehashing;
+it does not establish a ready install. The receipt contains file metadata, not
+depot keys or sign-in tokens. Binary conversion, signing/installation handoff
+and production version-selection UI are still separate unfinished work.
+
+Shared ephemeral HTTPS connections now support the staged transfer. Each
+completed/failed AsyncBytes task is cancelled individually; other requests and
+the connection pool remain usable. [Apple AsyncBytes.task](https://developer.apple.com/documentation/foundation/urlsession/asyncbytes/task)
+is used for this ordinary stream lifecycle. Cookies/credentials/disk cache remain
+disabled, redirects remain forbidden and all prior transport bounds apply.
+TCI_CONTENT_INSTALL=1 additionally enables the development-only content_fetch
+command, using the same nonce-bound selection/status files as content_probe;
+it writes only this staging tree, without conversion or Cloud upload.
+
 `SteamContentDownload` connects authorization, bounded HTTPS, manifest decoding
 and verified chunks in memory. HTTPS sessions have no cookies/credential store
 or disk cache, refuse every redirect, enforce header/stream byte limits, check
@@ -80,9 +107,8 @@ and hashes to the app's Documents folder. content_cancel cancels this work.
 This never uploads saves, writes a game install tree, modifies DRM, or exposes
 credentials/keys/authorization URLs. Production installation, version/ownership
 UI, full-file validation, safe tree staging, resumable bulk transfer and on-device
-conversion remain separate unfinished work. The initial isolated request
-sessions are suitable for this probe; bulk-transfer connection reuse is not yet
-implemented.
+conversion remain separate unfinished work. Connection reuse is shared with the
+staged installer described above.
 
 `SteamContentAuthorization` implements the normal authenticated CM depot-key,
 manifest-request-code and per-host CDN-authorization requests. It checks reply

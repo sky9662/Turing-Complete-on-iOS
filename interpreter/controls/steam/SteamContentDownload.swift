@@ -14,28 +14,29 @@ private final class SteamContentNoRedirect: NSObject,URLSessionTaskDelegate,@unc
         completionHandler:@escaping (URLRequest?)->Void) { completionHandler(nil) }
 }
 
-// One isolated ephemeral request session. Cancellation/error exits always tear
-// down its stream; no cookies, credentials, disk cache or token-bearing logs.
+// Reuse ephemeral connections; cancel only the completed/failed request stream.
+// No cookies, credentials, disk cache or token-bearing logs.
 final class SteamContentHTTP: SteamContentHTTPTransport,@unchecked Sendable {
-    private let configuration:URLSessionConfiguration
+    private let session:URLSession
     init(configuration:URLSessionConfiguration = .ephemeral) {
-        self.configuration=configuration.copy() as! URLSessionConfiguration
+        let settings=configuration.copy() as! URLSessionConfiguration
+        settings.urlCache=nil;settings.httpCookieStorage=nil;settings.urlCredentialStorage=nil
+        settings.httpShouldSetCookies=false;settings.requestCachePolicy = .reloadIgnoringLocalCacheData
+        settings.timeoutIntervalForRequest=30;settings.timeoutIntervalForResource=120
+        settings.httpMaximumConnectionsPerHost=4
+        session=URLSession(configuration:settings)
     }
+    deinit { session.invalidateAndCancel() }
     func get(_ url:URL,maximumBytes:Int) async throws -> Data {
         try Task.checkCancellation()
         guard maximumBytes > 0,maximumBytes <= 64*1024*1024+65536,
               url.scheme == "https",url.port == nil,url.user == nil,url.password == nil,
               url.fragment == nil,url.path.hasPrefix("/depot/"),let host=url.host,
               (try? SteamContentHost(host)) != nil else { throw SteamError.invalidMessage }
-        let settings=configuration.copy() as! URLSessionConfiguration
-        settings.urlCache=nil;settings.httpCookieStorage=nil;settings.urlCredentialStorage=nil
-        settings.httpShouldSetCookies=false;settings.requestCachePolicy = .reloadIgnoringLocalCacheData
-        settings.timeoutIntervalForRequest=30;settings.timeoutIntervalForResource=120
-        let session=URLSession(configuration:settings)
-        defer { session.invalidateAndCancel() }
         var request=URLRequest(url:url);request.setValue("identity",forHTTPHeaderField:"Accept-Encoding")
         do {
             let (bytes,response)=try await session.bytes(for:request,delegate:SteamContentNoRedirect())
+            defer { bytes.task.cancel() }
             guard let http=response as? HTTPURLResponse else { throw SteamError.invalidMessage }
             guard http.statusCode == 200 else { throw SteamError.contentHTTP(http.statusCode) }
             guard response.expectedContentLength <= Int64(maximumBytes) else { throw SteamError.invalidMessage }
@@ -101,6 +102,11 @@ enum SteamManifestPayload {
     init(session:any SteamCMSession,http:any SteamContentHTTPTransport = SteamContentHTTP()) {
         authorization=SteamContentAuthorization(session:session);self.http=http
     }
+    func validate(_ plan:SteamDownloadedManifest) throws {
+        guard plan.authorization.selection.depotID==plan.manifest.depotID,
+              plan.authorization.selection.manifestID==plan.manifest.manifestGID else { throw SteamError.invalidMessage }
+        try authorization.validate(plan.authorization)
+    }
     private func get(_ depot:SteamAuthorizedDepot,host:SteamContentHost,chunk:Data? = nil,
                      cdn:SteamCDNAuthorization? = nil,maximum:Int) async throws -> (Data,SteamCDNAuthorization?) {
         try authorization.validate(depot)
@@ -132,6 +138,7 @@ enum SteamManifestPayload {
         return SteamDownloadedManifest(authorization:depot,host:host,manifest:parsed,cdn:cdn)
     }
     func chunk(_ chunk:DepotManifest.ChunkEntry,from plan:SteamDownloadedManifest) async throws -> Data {
+        try validate(plan)
         guard plan.manifest.files.contains(where: { file in file.chunks.contains(where: {
             $0.sha == chunk.sha && $0.crc == chunk.crc && $0.compressedSize == chunk.compressedSize &&
             $0.uncompressedSize == chunk.uncompressedSize && $0.offset == chunk.offset

@@ -125,6 +125,72 @@ private final class FixtureProtocol: URLProtocol,@unchecked Sendable {
     check(FixtureProtocol.requests().isEmpty,"only chunks from selected manifest")
     FixtureProtocol.configure([.init(body:Data(repeating:0,count:encrypted.count))])
     await rejects("corrupt encrypted chunk") { _ = try await download.chunk(chunk,from:manifest) }
+    let support=URL(fileURLWithPath:CommandLine.arguments[2]).standardizedFileURL
+    try FileManager.default.createDirectory(at:support,withIntermediateDirectories:true)
+    let working=support.appendingPathComponent("Turing Complete",isDirectory:true)
+    try FileManager.default.createDirectory(at:working,withIntermediateDirectories:true)
+    let sentinel=working.appendingPathComponent("sentinel")
+    try Data("working game is preserved".utf8).write(to:sentinel)
+    func entry(_ path:String,flags:UInt32=0,link:String?=nil,empty:Bool=false)->DepotManifest.FileEntry {
+        .init(filename:path,size:empty ? 0 : UInt64(plain.count),flags:flags,filenameSHA1:Data(),
+            contentSHA1:empty ? Data() : manifest.manifest.files[0].contentSHA1,chunks:empty ? [] : [chunk],linkTarget:link)
+    }
+    func plan(_ files:[DepotManifest.FileEntry])->SteamDownloadedManifest {
+        let total=files.filter { !$0.isDirectory && !$0.isSymlink }.reduce(UInt64(0)) { $0+$1.size }
+        let parsed=DepotManifest(depotID:42,manifestGID:99,creationTime:1,filenamesWereEncrypted:false,
+            reportedUncompressedSize:total,reportedCompressedSize:UInt64(encrypted.count)*2,
+            totalUncompressedSize:total,totalCompressedSize:UInt64(encrypted.count)*2,files:files,signature:Data())
+        return .init(authorization:manifest.authorization,host:host,manifest:parsed,cdn:nil)
+    }
+    let files=[entry("Game.app/A.bin",flags:0x20),entry("Game.app/B.bin"),entry("Game.app/empty",empty:true),
+        entry("Game.app/Folder",flags:0x40,empty:true),entry("Game.app/alias",flags:0x200,link:"A.bin",empty:true)]
+    let installPlan=plan(files)
+    FixtureProtocol.configure([.init(body:encrypted),.init(body:encrypted)])
+    var installed=SteamInstallProgress()
+    let payload=try await SteamContentInstall.prepare(installPlan,download:download,support:support) { installed=$0 }
+    check(installed.verifiedFiles==3 && installed.networkChunks==2 && installed.verifiedBytes==UInt64(plain.count)*2,"full staged transfer verifies all files")
+    check(try Data(contentsOf:payload.appendingPathComponent("Game.app/A.bin"))==plain,"complete file bytes")
+    check(try FileManager.default.destinationOfSymbolicLink(atPath:payload.appendingPathComponent("Game.app/alias").path)=="A.bin","validated Mac link preserved")
+    let permissions=try FileManager.default.attributesOfItem(atPath:payload.appendingPathComponent("Game.app/A.bin").path)[.posixPermissions] as! NSNumber
+    check(permissions.intValue & 0o111 != 0,"executable permission retained")
+    let receiptURL=payload.deletingLastPathComponent().appendingPathComponent("receipt.json")
+    let receipt=try JSONDecoder().decode(SteamInstallReceipt.self,from:Data(contentsOf:receiptURL))
+    check(receipt.entries.count==5 && receipt.manifestID=="99","complete receipt records exact selected tree")
+    check(try Data(contentsOf:sentinel)==Data("working game is preserved".utf8),"working install untouched")
+    FixtureProtocol.configure([])
+    _ = try await SteamContentInstall.prepare(installPlan,download:download,support:support) { installed=$0 }
+    check(FixtureProtocol.requests().isEmpty && installed.networkChunks==0 && installed.localChunks==2,"resume rehashes complete files and sends no requests")
+    let damaged=payload.appendingPathComponent("Game.app/A.bin")
+    try Data("damaged staging".utf8).write(to:damaged)
+    FixtureProtocol.configure([.init(body:encrypted)])
+    _ = try await SteamContentInstall.prepare(installPlan,download:download,support:support) { installed=$0 }
+    check(FixtureProtocol.requests().count==1 && installed.networkChunks==1 && installed.localChunks==1,"corrupt staged file downloads only its missing chunk")
+    check(try Data(contentsOf:damaged)==plain,"repaired file hash")
+    try FileManager.default.removeItem(at:damaged)
+    try FileManager.default.createSymbolicLink(atPath:damaged.path,withDestinationPath:sentinel.path)
+    FixtureProtocol.configure([])
+    await rejects("staged leaf symlink") { _ = try await SteamContentInstall.prepare(installPlan,download:download,support:support) {_ in} }
+    check(FixtureProtocol.requests().isEmpty && !FileManager.default.fileExists(atPath:receiptURL.path),"unsafe tree never remains marked ready")
+    check(try Data(contentsOf:sentinel)==Data("working game is preserved".utf8),"symlink attack does not truncate outside bytes")
+    let escapeSupport=support.appendingPathComponent("escape-case")
+    let escaped=plan([entry("Game.app/link",flags:0x200,link:"../../outside",empty:true)])
+    await rejects("symlink graph escapes root") { _ = try await SteamContentInstall.prepare(escaped,download:download,support:escapeSupport) {_ in} }
+    check(!FileManager.default.fileExists(atPath:escapeSupport.path),"bad manifest rejected before filesystem writes")
+    let failureSupport=support.appendingPathComponent("network-failure")
+    FixtureProtocol.configure([.init(error:leak),.init(body:encrypted)])
+    await rejects("transfer failure") { _ = try await SteamContentInstall.prepare(installPlan,download:download,support:failureSupport) {_ in} }
+    check(!FileManager.default.fileExists(atPath:failureSupport.appendingPathComponent("TCDownloads/depot-42-99/receipt.json").path),"failed transfer has no ready marker")
+    session.steamID=2;FixtureProtocol.configure([])
+    await rejects("account changed before resume") { _ = try await SteamContentInstall.prepare(installPlan,download:download,support:support) {_ in} }
+    check(FixtureProtocol.requests().isEmpty,"changed account never resumes a previous authorization")
+    session.steamID=1
+    let cancelledSupport=support.appendingPathComponent("cancelled")
+    let cancelInstall=Task { @MainActor in
+        withUnsafeCurrentTask { $0?.cancel() }
+        return try await SteamContentInstall.prepare(installPlan,download:download,support:cancelledSupport) {_ in}
+    }
+    do { _ = try await cancelInstall.value;preconditionFailure() } catch is CancellationError { checks+=1 }
+    check(!FileManager.default.fileExists(atPath:cancelledSupport.path),"cancel before install creates no staging")
     print("Steam content download: \(checks) offline URLSession bounds, redirects, cancellation, sanitized errors, manifest and verified-chunk pipeline checks PASS; URLProtocol intercepts all requests")
 }
 try await exercise()

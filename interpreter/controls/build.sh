@@ -27,7 +27,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>145</string>
+<key>CFBundleVersion</key><string>146</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -53,6 +53,8 @@ xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/BCDTouchCore.swift" "
 "$out/controls-test" "$out/controls-test-data"
 xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror "$source_dir/tests/input_state.c" -o "$out/input-state-test"
 "$out/input-state-test"
+xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined "$source_dir/steam/SecureInstallTree.c" "$source_dir/tests/secure_tree.c" -o "$out/secure-tree-test"
+"$out/secure-tree-test"
 xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/steam/TCCloudStore.swift" "$source_dir/tests/cloud/main.swift" -o "$out/cloud-store-test"
 "$out/cloud-store-test" "$out/cloud-test-data"
 # Compile the real CM/auth/Cloud transport on the host too, with offline wire
@@ -70,7 +72,7 @@ xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5
 xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/content_authorization/main.swift" -o "$out/steam-content-auth-test"
 "$out/steam-content-auth-test"
 xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/content_download/main.swift" -o "$out/steam-content-download-test"
-"$out/steam-content-download-test" "$source_dir/tests/content_download/fixture.json"
+"$out/steam-content-download-test" "$source_dir/tests/content_download/fixture.json" "$out/install-test-data"
 xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/content/main.swift" -o "$out/steam-content-test"
 "$out/steam-content-test" "$source_dir/tests/content/chunks.json"
 

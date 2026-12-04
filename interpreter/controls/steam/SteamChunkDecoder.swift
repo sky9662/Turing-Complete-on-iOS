@@ -19,6 +19,11 @@ enum SteamChunkDecoder {
             }
         }
         guard rc == 0 else { throw SteamError.decompressionFailed }
+        return try verifyPlaintext(output,expectedSize:expectedSize,sha1:sha1,adler:adler)
+    }
+    static func verifyPlaintext(_ output:Data,expectedSize:Int,sha1:Data,adler:UInt32) throws -> Data {
+        guard expectedSize>0,expectedSize<=Int(DepotManifest.maximumChunkBytes),output.count==expectedSize,
+              sha1.count==Int(CC_SHA1_DIGEST_LENGTH) else { throw SteamError.decompressionFailed }
         var digest=[UInt8](repeating:0,count:Int(CC_SHA1_DIGEST_LENGTH))
         let checksum=output.withUnsafeBytes { bytes -> UInt32 in
             CC_SHA1(bytes.baseAddress, CC_LONG(expectedSize), &digest)

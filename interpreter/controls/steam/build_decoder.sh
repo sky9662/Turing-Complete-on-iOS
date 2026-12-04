@@ -21,4 +21,7 @@ done
 xcrun --sdk "$sdk" clang -target "$target" -O2 -std=c11 -Wall -Wextra -Werror \
     -I"$zstd/lib" -c "$source_dir/SteamChunkBridge.c" -o "$out/SteamChunkBridge.o"
 objects+=("$out/SteamChunkBridge.o")
+xcrun --sdk "$sdk" clang -target "$target" -O2 -std=c11 -Wall -Wextra -Werror \
+    -c "$source_dir/SecureInstallTree.c" -o "$out/SecureInstallTree.o"
+objects+=("$out/SecureInstallTree.o")
 xcrun --sdk "$sdk" libtool -static "${objects[@]}" -o "$out/libTCSteamChunk.a"

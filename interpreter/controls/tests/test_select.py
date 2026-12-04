@@ -16,6 +16,6 @@ class Selection(unittest.TestCase):
     def test_unknown_recipe(self): self.assertFalse(self.selected([],RECIPE.replace('# Test the core','missing marker')))
     def test_runtime_readme(self): self.assertFalse(self.selected(['interpreter/runtime/README.md']))
     def test_native_content(self):
-        for name in ['SteamChunkBridge.c','SteamChunkBridge.h','build_decoder.sh','prepare_zstd.py']:
+        for name in ['SteamChunkBridge.c','SteamChunkBridge.h','build_decoder.sh','prepare_zstd.py','SecureInstallTree.c','SecureInstallTree.h']:
             self.assertFalse(self.selected(['interpreter/controls/steam/'+name]))
 if __name__=='__main__':unittest.main()
