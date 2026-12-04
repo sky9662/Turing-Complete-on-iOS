@@ -22,5 +22,5 @@ if [ "$sdk" = macosx ]; then
     xcrun --sdk macosx clang++ -target "$target" -std=c++17 -O2 -Wall -Wextra -Werror \
         -fsanitize=address,undefined -fno-omit-frame-pointer -I "$library/include" \
         "$source_dir/test.cc" "$source_dir/prepare.cc" \
-        -Wl,-hidden_library,"$library/lib/libLIEF.a" -o "$out/converter-test"
+        -Wl,-load_hidden,"$library/lib/libLIEF.a" -o "$out/converter-test"
 fi

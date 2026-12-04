@@ -21,7 +21,7 @@ xcrun clang -target aarch64-none-elf -c "$source_dir/../runtime/trampoline.s" -o
 xcrun --sdk iphoneos swiftc -target arm64-apple-ios17.0 -sdk "$sdk" -swift-version 5 -O \
     -emit-library -module-name TCControls -import-objc-header "$source_dir/TCControlsBridge.h" \
     "$source_dir"/*.swift "$source_dir"/steam/*.swift "$out/chunk-ios/libTCSteamChunk.a" "$out/converter-ios/libTCConverter.a" \
-    -Xlinker -hidden_library -Xlinker "$out/converter-ios/dependency/iOS-arm64/lib/libLIEF.a" -lc++ -lz -llzma -Xlinker -undefined -Xlinker dynamic_lookup \
+    -Xlinker -load_hidden -Xlinker "$out/converter-ios/dependency/iOS-arm64/lib/libLIEF.a" -lc++ -lz -llzma -Xlinker -undefined -Xlinker dynamic_lookup \
     -Xlinker -install_name -Xlinker @rpath/TCControls.framework/TCControls -o "$fw/TCControls"
 cat > "$fw/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
@@ -30,7 +30,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>149</string>
+<key>CFBundleVersion</key><string>150</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -50,7 +50,7 @@ if xcrun nm -gUj "$fw/TCControls" | grep -Eq '^_(ZSTD|FSE|HUF|XXH)'; then
     echo 'Decoder dependency symbols must remain private to TCControls' >&2
     exit 1
 fi
-if xcrun nm -gUj "$fw/TCControls" | grep -Eq '^__ZN4LIEF|^_lief_'; then
+if xcrun nm -gUj "$fw/TCControls" | grep -Eq '^__Z.*4LIEF|^_lief_'; then
     echo 'Conversion SDK symbols must remain private to TCControls' >&2
     exit 1
 fi
