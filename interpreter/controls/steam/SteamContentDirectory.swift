@@ -19,9 +19,10 @@ final class SteamDirectoryHTTP:SteamContentHTTPTransport,@unchecked Sendable {
     deinit{session.invalidateAndCancel()}
     func get(_ url:URL,maximumBytes:Int) async throws -> Data {
         try Task.checkCancellation()
+        // Compare the URI component, retaining the endpoint's final slash.
         guard maximumBytes>0,maximumBytes<=256*1024,url.scheme=="https",url.host=="api.steampowered.com",
               url.port==nil,url.user==nil,url.password==nil,url.fragment==nil,
-              url.path=="/IContentServerDirectoryService/GetServersForSteamPipe/v1/" else { throw SteamError.invalidMessage }
+              URLComponents(url:url,resolvingAgainstBaseURL:false)?.percentEncodedPath=="/IContentServerDirectoryService/GetServersForSteamPipe/v1/" else { throw SteamError.invalidMessage }
         let items=URLComponents(url:url,resolvingAgainstBaseURL:false)?.queryItems ?? []
         guard items.count==2,items.map(\.name)==["cell_id","max_servers"],items[1].value=="20",
               let cell=items[0].value,!cell.isEmpty,cell.utf8.allSatisfy({48...57 ~= $0}),UInt32(cell) != nil else { throw SteamError.invalidMessage }

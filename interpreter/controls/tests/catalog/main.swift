@@ -167,7 +167,7 @@ struct DirectoryReply:SteamContentHTTPTransport {
     FixtureProtocol.configure([.init(status:302,redirect:URL(string:"https://evil.example/")!)])
     await reject("directory redirect"){_ = try await http.get(endpoint,maximumBytes:32)}
     check(FixtureProtocol.requests().count==1,"directory never follows a redirect")
-    for invalid in ["http://api.steampowered.com/",endpoint.absoluteString+"&token=secret",endpoint.absoluteString+"#fragment",endpoint.absoluteString.replacingOccurrences(of:"cell_id=42",with:"cell_id=4294967296")] {
+    for invalid in ["http://api.steampowered.com/",endpoint.absoluteString+"&token=secret",endpoint.absoluteString.replacingOccurrences(of:"/v1/",with:"/v1%2F"),endpoint.absoluteString+"#fragment",endpoint.absoluteString.replacingOccurrences(of:"cell_id=42",with:"cell_id=4294967296")] {
         FixtureProtocol.configure([]);await reject("invalid directory endpoint"){_ = try await http.get(URL(string:invalid)!,maximumBytes:32)}
         check(FixtureProtocol.requests().isEmpty,"invalid endpoint sends nothing")
     }
