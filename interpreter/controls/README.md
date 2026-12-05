@@ -169,3 +169,14 @@ packager reads only the fixed icon filenames from its signed bundled framework,
 checks PNG dimensions/format, copies them to the app resource root, and emits
 separate iPhone/iPad `CFBundleIcons` entries. Generated artifacts retain the
 complete renderer source. See Apple's [CFBundleIconFiles documentation](https://developer.apple.com/documentation/bundleresources/information-property-list/cfbundleicons/cfbundleprimaryicon/cfbundleiconfiles).
+
+
+Phone packages explicitly declare portrait and both landscape orientations;
+iPad also declares upside-down portrait. The converter emits these capabilities
+without forcing a launch orientation. The opt-in app-local `window_geometry`
+probe remains read-only by default; `y=1` requests the normal per-scene UIKit
+portrait (`x=0`), landscape-left (`x=0.5`) or landscape-right (`x=1`) geometry.
+A fresh request ID, actual orientation/bounds and any UIKit error code are
+recorded in the own-app Documents directory. No device KVC/private API or system
+rotation-lock change is used. Touchpad resizing cancels any in-progress drag,
+rebasing finger coordinates so folding/rotation cannot carry an old centroid.

@@ -115,6 +115,7 @@ enum TCPhonePackage {
         info["CFBundleExecutable"] = "Turing Complete"; info["CFBundlePackageType"] = "APPL"
         info["LSRequiresIPhoneOS"] = true; info["UIFileSharingEnabled"] = true; info["LSSupportsOpeningDocumentsInPlace"] = true
         TCAppIcons.configure(&info)
+        TCOrientationSupport.configure(&info)
         let plist = try PropertyListSerialization.data(fromPropertyList:info,format:.xml,options:0)
         try zip.add(name:prefix+"Info.plist",data:plist)
         for name in TCConversionPaths.images {

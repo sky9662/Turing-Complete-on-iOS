@@ -166,6 +166,7 @@ private struct TCTouchpadSurface: UIViewRepresentable {
 private final class TCTouchpadView: UIView {
     var sensitivity = 1.0
     var acceleration = 0.0 { didSet { logic.acceleration=acceleration } }
+    private var previousSize=CGSize.zero
     private var fingers: [ObjectIdentifier: CGPoint] = [:]
     private var generation = 0
     private lazy var logic = TCTouchpadLogic { [weak self] event in
@@ -181,6 +182,10 @@ private final class TCTouchpadView: UIView {
         NotificationCenter.default.addObserver(self, selector: #selector(cancel), name: UIApplication.willResignActiveNotification, object: nil)
     }
     required init?(coder: NSCoder) { fatalError() }
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        if bounds.size != previousSize { cancel();previousSize=bounds.size }
+    }
     deinit { NotificationCenter.default.removeObserver(self) }
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         for touch in touches { fingers[ObjectIdentifier(touch)] = touch.location(in: self) }
@@ -364,7 +369,11 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
         case 42: guard TCCloudModel.shared.testContentDownload(install:true) else { return 0 }
         case 43: TCControlReset(); model.menu = false; model.layoutSettings = y >= 0.5
         case 44: guard TCConversionProbe.start() else { return 0 }
-        case 45: TCWindowGeometryWriteStatus()
+        case 45:
+            if y>=0.5 {
+                guard let scene=view.window?.windowScene else { return 0 }
+                TCOrientationSupport.request(scene,mode:Int((x*2).rounded()))
+            } else { TCWindowGeometryWriteStatus() }
         case 28: model.setFullScreenTrackpad(y >= 0.5)
         case 29:
             guard !TCCloudModel.shared.busy else { return 0 }
