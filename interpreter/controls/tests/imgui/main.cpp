@@ -111,6 +111,30 @@ static void stableIdentityAndUserPosition(const Functions &fn) {
     check(ImGui::GetWindowPos().x==-100);ImGui::End();ImGui::Render();
     ImGui::DestroyContext();
 }
+static void viewportScaledClient(const Functions &fn) {
+    context();ImVec2 last(107,409),center;bool clicked=false;
+    for(int frame=0;frame<9;++frame) {
+        auto &io=ImGui::GetIO();io.DisplaySize=frame<3?ImVec2(428,926):ImVec2(926,428);
+        if(frame==6){io.AddMousePosEvent(center.x,center.y);io.AddMouseButtonEvent(0,true);}
+        if(frame==7)io.AddMouseButtonEvent(0,false);
+        ImGui::NewFrame();
+        if(frame==3)last.x=190;
+        fn.next(last,ImGuiCond_Always,ImVec2(0,0));
+        const ImVec2 size=frame<3?ImVec2(214,107):ImVec2(463,231);
+        ImGui::SetNextWindowSize(size,ImGuiCond_Always);
+        fn.begin("Client-scaled dialogue",nullptr,ImGuiWindowFlags_NoSavedSettings);
+        last=ImGui::GetWindowPos();auto actual=ImGui::GetWindowSize();
+        check(actual.x==size.x&&actual.y==size.y);
+        if(frame>=4)check(last.x>=0&&last.y>=0&&last.x+actual.x<=926&&last.y+actual.y<=428);
+        clicked=ImGui::Button("Continue")||clicked;
+        if(frame==5){auto lo=ImGui::GetItemRectMin(),hi=ImGui::GetItemRectMax();center=ImVec2((lo.x+hi.x)/2,(lo.y+hi.y)/2);}
+        ImGui::End();ImGui::Render();
+    }
+    check(clicked);
+    TCImGuiWindowRecord records[TC_IMGUI_WINDOW_LIMIT];uint64_t moves=0;
+    check(fn.snapshot(records,TC_IMGUI_WINDOW_LIMIT,nullptr,&moves)==1&&moves>0);
+    ImGui::DestroyContext();
+}
 int main(int argc,char **argv) {
     check(argc==3||argc==4);
     check(setenv("TCI_IMGUI_TEST_LIBRARY",argv[1],1)==0);
@@ -150,7 +174,7 @@ int main(int argc,char **argv) {
     uint64_t fixedMoves=1;
     check(fn.snapshot(records,TC_IMGUI_WINDOW_LIMIT,nullptr,&fixedMoves)==1&&fixedMoves==0);
     check((records[0].flags&ImGuiWindowFlags_NoMove)!=0);
-    autoLayout(fn);stableIdentityAndUserPosition(fn);capacity(fn);
+    autoLayout(fn);stableIdentityAndUserPosition(fn);viewportScaledClient(fn);capacity(fn);
     check(TCFixtureLegacyQueries()==0);
     std::printf("ImGui API adapter: %u actual shared-ABI, regular/NULL-open and popup viewport, mouse, intent, fixed-window and bounded-cache checks PASS\n",checks);
 }

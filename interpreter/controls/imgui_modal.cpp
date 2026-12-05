@@ -78,6 +78,7 @@ void resolve() {
 struct Area { ImVec2 origin, size; };
 struct Window {
     bool used = false, initialFit = false;
+    unsigned fitRemaining = 0;
     char key[TC_IMGUI_NAME_LIMIT] = {}, name[TC_IMGUI_NAME_LIMIT] = {};
     Area rect, work;
     int frame = 0, flags = 0;
@@ -155,7 +156,13 @@ bool prepare(Window *window, Area work, Intent intent, ImVec2 *target) {
     const bool resized = !same(work.origin,window->work.origin) || !same(work.size,window->work.size);
     const bool initial = window->initialFit;
     window->initialFit = false;
-    if (!resized && !initial) return false;
+    // The client can change window size inside Begin after a viewport change
+    // (e.g. scale width/height by the new screen width). Fit the resulting
+    // actual rectangle on subsequent frames, with a finite settling budget.
+    // Once it fits, ordinary same-viewport user movement remains untouched.
+    if (resized || initial) window->fitRemaining = 8;
+    if (!window->fitRemaining) return false;
+    --window->fitRemaining;
     Area wanted = window->rect;
     if (intent.present && (intent.condition == 0 || intent.condition == ImGuiCond_Always) &&
         point(intent.position) && point(intent.pivot)) {
@@ -187,6 +194,7 @@ void remember(Cache &value, const char *identity, const char *name, size_t lengt
     std::memcpy(window->name,name,length+1);
     window->rect = rect; window->work = work; window->frame = value.frame;
     window->flags = flags; window->popup = popup;
+    if (inside(rect,work)) window->fitRemaining = 0;
     if (moved && window->relocations < UINT64_MAX) ++window->relocations;
 }
 bool begin(const char *name, bool *open, ImGuiWindowFlags flags, bool popup) {

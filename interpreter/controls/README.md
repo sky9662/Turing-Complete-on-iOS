@@ -13,6 +13,14 @@ user positions are preserved. Fixed/child/tooltip windows are not moved. The
 does not. Unknown manifests keep original imports; unsupported API versions
 forward without querying layout. Source-only Setup never loads game code.
 
+Physical Build 172 exposed a further case: the client scales the dialogue size
+after the viewport changes, so fitting its previous size once leaves its lower
+part outside the screen. Build 173 observes the resulting actual rectangle and
+allows up to eight settling frames, stopping as soon as it fits. The independent
+fixture reproduces that size change, checks full visibility from the following
+frame, and clicks the real button after settling. User movement after settling
+remains under caller control. Device correction requires separate verification.
+
 `prepare_imgui.py` pins public MIT headers and source by commit and SHA-256;
 the full license, exact archive and provenance accompany TCControls.framework.
 Only header types enter TCEvents. Independent shared-library host fixtures use
