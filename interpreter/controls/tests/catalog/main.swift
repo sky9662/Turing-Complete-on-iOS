@@ -173,6 +173,35 @@ struct DirectoryReply:SteamContentHTTPTransport {
     }
     FixtureProtocol.configure([.init(error:NSError(domain:NSURLErrorDomain,code:-1009,userInfo:[NSLocalizedDescriptionKey:"private transport detail"]))])
     do{_ = try await http.get(endpoint,maximumBytes:32);fixtureFailure()}catch{check(!error.localizedDescription.contains("private transport detail"),"directory error hides transport payload")}
+    stage("bounded install availability recovery")
+    let other=try SteamContentHost("other.steamcontent.com"),fallback=try SteamContentHost("steampipe.akamaized.net")
+    let candidates=[try SteamContentHost("cache.steamcontent.com"),other,fallback]
+    var attempts:[String]=[],retries:[Int]=[]
+    let recovered:Int=try await SteamContentRecovery.run(hosts:candidates,retry:{retries.append($0)}){host in
+        attempts.append(host.name);if attempts.count==1{throw SteamError.contentHTTP(404)};return 7
+    }
+    check(recovered==7 && attempts==Array(candidates.prefix(2)).map(\.name) && retries==[1],"a missing cache retries a distinct official host")
+    for refusal in [SteamError.contentRefused(403),.contentHTTP(401),.contentHTTP(429),.checksumMismatch,.authenticationFailed("fixture-secret"),.transportFailed(domain:"network",code:-1202)] {
+        attempts=[];retries=[]
+        await reject("authorization/rate/integrity/TLS refusal never fails over"){
+            let _:Int=try await SteamContentRecovery.run(hosts:candidates,retry:{retries.append($0)}){host in attempts.append(host.name);throw refusal}
+        }
+        check(attempts.count==1 && retries.isEmpty,"refusal stops before another host")
+    }
+    check(SteamContentRecovery.availability(SteamError.transportFailed(domain:"network",code:-1005)),"connection loss can resume on another official server")
+    check(!SteamContentRecovery.availability(SteamError.contentHTTP(400)),"invalid requests do not fail over")
+    check(SteamContentRecovery.code(SteamError.authenticationFailed("fixture-secret"))=="authentication","diagnostic has no response text")
+    attempts=[]
+    await reject("duplicate hosts"){
+        let _:Int=try await SteamContentRecovery.run(hosts:[other,other],retry:{_ in}){host in attempts.append(host.name);return 1}
+    }
+    check(attempts.isEmpty,"invalid recovery set starts no request")
+    let cancelledRecovery=Task{ @MainActor in
+        let _:Int=try await SteamContentRecovery.run(hosts:candidates,retry:{_ in fixtureFailure("cancelled job retried")}){host in
+            attempts.append(host.name);withUnsafeCurrentTask{$0?.cancel()};throw SteamError.contentHTTP(503)
+        }
+    }
+    await reject("cancelled recovery"){try await cancelledRecovery.value};check(attempts.count==1,"cancellation stops before a second host")
     print("Steam catalog: \(checks) synthetic Mac version, PICS identity/boolean framing, cancellation, VDF bounds and HTTPS directory checks PASS; no network or account used")
 }
 try await exercise()

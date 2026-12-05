@@ -51,6 +51,8 @@ public func TCMakeSetupController()->UnsafeMutableRawPointer {
             "running":model.running,"signed_in":TCCloudModel.shared.account != nil,
             "build":Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "",
             "setup_only":true,"choice":model.choice.rawValue]
+        status["server_attempt"]=model.serverAttempt
+        if let code=model.failureCode{status["error_code"]=code}
         if let value=model.latest{status["latest_manifest"]=String(value.manifest);status["latest_build"]=value.build}
         if let value=model.exportURL{status["ipa_file"]=value.lastPathComponent}
         if let p=model.progress{status["verified_files"]=p.verifiedFiles;status["total_files"]=p.totalFiles}

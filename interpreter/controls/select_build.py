@@ -5,9 +5,9 @@ recipe change selects the original full ARM64 build. No test result is invented.
 """
 import pathlib, subprocess, sys
 
-BASELINE = '458d7a2a96a50529e07b33a7a74659f02f1507fb'
-KIT_URL = 'https://github.com/sky9662/macos-on-ios-build/releases/download/tc-vixl-device-probe-47439584795-1/TCIRuntimeKit.zip'
-KIT_SHA256 = 'a30dc841b94e0cd85768d8437c5101ac0631ce635a665edfd3bef79bcf555cb3'
+BASELINE = '8c753d49a1a257584618efee4b604cbf1b10c797'
+KIT_URL = 'https://github.com/sky9662/macos-on-ios-build/releases/download/tc-vixl-device-probe-47475884524-1/TCIRuntimeKit.zip'
+KIT_SHA256 = '3a0fad2b921b3a8c9a3a731b5128aee4a579c9276d94d4c299d254e5860e3c43'
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ALLOWED = {'README.md', '.github/workflows/interpreter.yml',
            'interpreter/runtime/application_event.m', 'interpreter/runtime/local_control.m',

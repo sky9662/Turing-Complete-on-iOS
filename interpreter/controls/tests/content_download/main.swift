@@ -30,6 +30,7 @@ private final class FixtureProtocol: URLProtocol,@unchecked Sendable {
 
 @MainActor private final class Session:SteamCMSession {
     var steamID:UInt64=1,cellID:UInt32=1,calls:[String]=[]
+    var tokenExpiration:UInt32=0
     var onToken:(()->Void)?
     var activities:Set<UUID>=[],activityStarts=0,activityEnds=0
     func beginContentActivity()->UUID {
@@ -51,7 +52,7 @@ private final class FixtureProtocol: URLProtocol,@unchecked Sendable {
     func callServiceMethodWithResult(method:SteamServiceMethod,body:Data,timeout:TimeInterval) async throws -> (eresult:Int32,body:Data) {
         var encoder=ProtobufEncoder()
         if method == .getManifestRequestCode { calls.append("code");encoder.writeUInt64(fieldNumber:1,value:123) }
-        else { precondition(method == .getCDNAuthToken);calls.append("token");onToken?();encoder.writeString(fieldNumber:1,value:"?auth=fixture-token") }
+        else { precondition(method == .getCDNAuthToken);calls.append("token");onToken?();encoder.writeString(fieldNumber:1,value:"?auth=fixture-token");encoder.writeUInt32(fieldNumber:2,value:tokenExpiration) }
         return(1,encoder.data)
     }
 }
@@ -132,6 +133,34 @@ private final class FixtureProtocol: URLProtocol,@unchecked Sendable {
     check(FixtureProtocol.requests().isEmpty,"only chunks from selected manifest")
     FixtureProtocol.configure([.init(body:Data(repeating:0,count:encrypted.count))])
     await rejects("corrupt encrypted chunk") { _ = try await download.chunk(chunk,from:manifest) }
+    var clock:TimeInterval=100
+    let cachedSession=Session(),cachedClient=SteamContentDownload(session:cachedSession,http:http,now:{clock})
+    FixtureProtocol.configure([.init(body:raw)])
+    let cachedPlan=try await cachedClient.manifest(selection,host:host)
+    FixtureProtocol.configure([.init(status:403),.init(body:encrypted),.init(body:encrypted)])
+    _ = try await cachedClient.chunk(chunk,from:cachedPlan);_ = try await cachedClient.chunk(chunk,from:cachedPlan)
+    check(cachedSession.calls.filter{$0=="token"}.count==1,"chunk refresh token is reused, not requested once per chunk")
+    check(FixtureProtocol.requests().map(\.query)==[nil,"auth=fixture-token","auth=fixture-token"],"fresh CDN token remains scoped to the same host requests")
+    clock=401;FixtureProtocol.configure([.init(status:403),.init(body:encrypted)])
+    _ = try await cachedClient.chunk(chunk,from:cachedPlan)
+    check(cachedSession.calls.filter{$0=="token"}.count==2 && FixtureProtocol.requests().first?.query==nil,"unknown-expiry token is discarded within five minutes")
+    let secondHost=try SteamContentHost("other.steamcontent.com")
+    let secondPlan=SteamDownloadedManifest(authorization:cachedPlan.authorization,host:secondHost,manifest:cachedPlan.manifest,cdn:nil)
+    FixtureProtocol.configure([.init(body:encrypted)])
+    _ = try await cachedClient.chunk(chunk,from:secondPlan)
+    check(FixtureProtocol.requests().first?.query==nil,"cached token is never sent to another host")
+    cachedSession.steamID=2;FixtureProtocol.configure([])
+    await rejects("cached auth cannot survive account replacement"){_ = try await cachedClient.chunk(chunk,from:cachedPlan)}
+    check(FixtureProtocol.requests().isEmpty,"changed account sends no old cached token")
+    let finiteSession=Session();var finiteClock=Date().timeIntervalSince1970
+    finiteSession.tokenExpiration=UInt32(finiteClock)+10
+    let finiteClient=SteamContentDownload(session:finiteSession,http:http,now:{finiteClock})
+    FixtureProtocol.configure([.init(status:403),.init(body:encrypted)])
+    _ = try await finiteClient.chunk(chunk,from:cachedPlan)
+    finiteClock=Double(finiteSession.tokenExpiration)+1;finiteSession.tokenExpiration+=100
+    FixtureProtocol.configure([.init(status:403),.init(body:encrypted)])
+    _ = try await finiteClient.chunk(chunk,from:cachedPlan)
+    check(finiteSession.calls.filter{$0=="token"}.count==2 && FixtureProtocol.requests().first?.query==nil,"Steam expiry takes precedence over five-minute cache lifetime")
     let support=URL(fileURLWithPath:CommandLine.arguments[2]).standardizedFileURL
     try FileManager.default.createDirectory(at:support,withIntermediateDirectories:true)
     let working=support.appendingPathComponent("Turing Complete",isDirectory:true)

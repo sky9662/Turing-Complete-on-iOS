@@ -16,6 +16,8 @@ import UIKit
     @Published var latest:SteamGameVersion?
     @Published var running=false
     @Published var phase="idle"
+    @Published var failureCode:String?
+    @Published var serverAttempt=0
     @Published var message="Download your purchased Mac edition from Steam, then prepare its iPhone/iPad app on this device."
     @Published var progress:SteamInstallProgress?
     @Published var exportURL:URL?
@@ -23,12 +25,14 @@ import UIKit
     var canDownload:Bool{!running && TCCloudModel.shared.account != nil && (choice == .tested || latest != nil)}
     func cancel(){task?.cancel();TCCloudModel.shared.cancelGameSession()}
     private func begin(_ work:@escaping @MainActor () async throws->Void) {
-        guard !running else{return};running=true;phase="running";progress=nil
+        guard !running else{return};running=true;phase="running";progress=nil;failureCode=nil;serverAttempt=0
         task=Task {
             defer{running=false;task=nil}
             do{try await work();try Task.checkCancellation();phase="complete"}
             catch is CancellationError{phase="cancelled";message="Cancelled. Verified downloads are kept so you can retry."}
             catch {
+                failureCode=SteamContentRecovery.code(error)
+                if case SteamInstallError.io(_,let code)=error{failureCode="staging_io_\(code)"}
                 phase=Task.isCancelled ? "cancelled" : "failed"
                 if Task.isCancelled{message="Cancelled. Verified downloads are kept so you can retry."}
                 else {
@@ -41,6 +45,8 @@ import UIKit
                         message="Downloaded files failed verification. Retry the download."
                     case SteamError.appInfoNotFound,SteamError.invalidMessage:
                         message="Steam did not return a supported Mac version. Try again later."
+                    case SteamError.contentHTTP(429):
+                        message="Steam is limiting downloads right now. Wait a while, then retry."
                     case SteamError.transportFailed,SteamError.connectionTimeout,SteamError.disconnected,SteamError.noServersAvailable,SteamError.contentHTTP:
                         message="Steam could not be reached. Check the connection and retry."
                     default:message="This version could not be prepared. The installed game, progress and previous exported app are preserved. Try the tested version."
@@ -66,20 +72,17 @@ import UIKit
                 let hosts=try await SteamContentDirectory().servers(cell:session.cellID)
                 let client=SteamContentDownload(session:session)
                 let selection=SteamDepotSelection(depotID:1444482,manifestID:manifest)
-                var plan:SteamDownloadedManifest?
-                for host in hosts {
-                    try Task.checkCancellation()
-                    do{plan=try await client.manifest(selection,host:host);break}
-                    catch SteamError.transportFailed{continue}
-                    catch SteamError.contentHTTP(let status) where status==408 || status==429 || status>=500{continue}
-                    // Ownership, version, decoding and integrity refusals are final.
-                }
-                guard let plan else{throw SteamError.noServersAvailable}
-                self.message="Downloading and verifying game files…"
-                var last=Date.distantPast
-                _ = try await SteamContentInstall.prepare(plan,download:client,support:TCCloudModel.support) { value in
-                    let now=Date()
-                    if now.timeIntervalSince(last)>=0.3 || value.verifiedFiles==value.totalFiles{last=now;self.progress=value}
+                try await SteamContentRecovery.run(hosts:hosts,retry:{ index in
+                    self.serverAttempt=index
+                    self.message="Connection interrupted. Trying another Steam download server…"
+                }) { host in
+                    let plan=try await client.manifest(selection,host:host)
+                    self.message="Downloading and verifying game files…"
+                    var last=Date.distantPast
+                    _ = try await SteamContentInstall.prepare(plan,download:client,support:TCCloudModel.support) { value in
+                        let now=Date()
+                        if now.timeIntervalSince(last)>=0.3 || value.verifiedFiles==value.totalFiles{last=now;self.progress=value}
+                    }
                 }
             }
             try Task.checkCancellation();self.message="Preparing the app on this device…"
@@ -117,7 +120,7 @@ struct TCGameDownloadsView:View {
                 }
                 Section("Game version") {
                     Picker("Download",selection:$model.choice){ForEach(TCGameDownloadsModel.Choice.allCases){Text($0.title).tag($0)}}
-                        .disabled(model.running)
+                        .pickerStyle(.inline).disabled(model.running)
                     if let latest=model.latest,let build=latest.build{Text("Latest Steam build: \(build)").font(.footnote)}
                     Text("The tested version has run on a real device. A newer version may need additional compatibility work. Older versions remain subject to Steam availability.").font(.footnote)
                     Button("Check latest version"){model.refresh()}.disabled(model.running || account.busy || account.account == nil)

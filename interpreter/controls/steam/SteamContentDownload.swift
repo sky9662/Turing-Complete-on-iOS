@@ -96,8 +96,12 @@ enum SteamManifestPayload {
     private let session:any SteamCMSession
     private let authorization:SteamContentAuthorization
     private let http:any SteamContentHTTPTransport
-    init(session:any SteamCMSession,http:any SteamContentHTTPTransport = SteamContentHTTP()) {
+    private let now:()->TimeInterval
+    private struct CDNKey:Hashable{let account:UInt64,depot:UInt32,host:String}
+    private var tokens:[CDNKey:(value:SteamCDNAuthorization,created:TimeInterval)]=[:]
+    init(session:any SteamCMSession,http:any SteamContentHTTPTransport = SteamContentHTTP(),now:@escaping()->TimeInterval={Date().timeIntervalSince1970}) {
         self.session=session;authorization=SteamContentAuthorization(session:session);self.http=http
+        self.now=now
     }
     func beginActivity() -> UUID { session.beginContentActivity() }
     func endActivity(_ token:UUID) { session.endContentActivity(token) }
@@ -107,22 +111,30 @@ enum SteamManifestPayload {
         try authorization.validate(plan.authorization)
     }
     private func get(_ depot:SteamAuthorizedDepot,host:SteamContentHost,chunk:Data? = nil,
-                     cdn:SteamCDNAuthorization? = nil,maximum:Int) async throws -> (Data,SteamCDNAuthorization?) {
+                     maximum:Int) async throws -> (Data,SteamCDNAuthorization?) {
         try authorization.validate(depot)
+        let key=CDNKey(account:depot.accountID,depot:depot.selection.depotID,host:host.name),time=now()
+        tokens=tokens.filter{time<$0.value.created+300 && time<($0.value.value.expiresAt ?? .greatestFiniteMagnitude)}
+        // A token issued during a chunk refresh must be reused by subsequent
+        // chunks. Scope it to this account/depot/host and its original expiry.
+        let active=tokens[key]?.value
         func url(_ token:SteamCDNAuthorization?) throws -> URL {
             if let chunk { return try host.chunkURL(depotID:depot.selection.depotID,sha1:chunk,authorization:token) }
             return try host.manifestURL(depot,authorization:token)
         }
         do {
-            let result=try await http.get(url(cdn),maximumBytes:maximum)
-            try authorization.validate(depot);return(result,cdn)
+            let result=try await http.get(url(active),maximumBytes:maximum)
+            try authorization.validate(depot);return(result,active)
         } catch SteamError.contentHTTP(let code) where code == 401 || code == 403 {
             // A single normal CM authorization refresh, never HTTP downgrade or
             // bypass. A second refusal is terminal for this host/request.
+            tokens.removeValue(forKey:key)
             let fresh=try await authorization.cdnAuthorization(for:depot,host:host)
             do {
                 let result=try await http.get(url(fresh),maximumBytes:maximum)
-                try authorization.validate(depot);return(result,fresh)
+                try authorization.validate(depot)
+                if tokens.count>=64{tokens.removeAll()}
+                tokens[key]=(fresh,now());return(result,fresh)
             } catch SteamError.contentHTTP(let repeated) where repeated == 401 || repeated == 403 {
                 throw SteamError.contentRefused(repeated)
             }
@@ -142,7 +154,7 @@ enum SteamManifestPayload {
             $0.sha == chunk.sha && $0.crc == chunk.crc && $0.compressedSize == chunk.compressedSize &&
             $0.uncompressedSize == chunk.uncompressedSize && $0.offset == chunk.offset
         }) }) else { throw SteamError.invalidMessage }
-        let (bytes,_)=try await get(plan.authorization,host:plan.host,chunk:chunk.sha,cdn:plan.cdn,maximum:Int(chunk.compressedSize))
+        let (bytes,_)=try await get(plan.authorization,host:plan.host,chunk:chunk.sha,maximum:Int(chunk.compressedSize))
         let result=try SteamChunkDecoder.process(bytes,depotKey:plan.authorization.key,chunk:chunk)
         try authorization.validate(plan.authorization)
         return result

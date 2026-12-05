@@ -203,3 +203,18 @@ uses the pinned public Mesa SDK and current source runtime, retains nine SDKs an
 notices, and omits all commercial files. Exported game Info always selects the
 game scene delegate and removes the signed setup-only marker. See the bootstrap
 README for its ordinary signing flow and required physical acceptance checks.
+
+Build 170 retries a distinct discovered official HTTPS content server after a
+transient transfer failure or cache miss, re-authorizing the same selected
+manifest and rechecking/resuming the staged bytes. At most 21 unique hosts are
+attempted once each. Rate limits, ownership/authentication refusals, TLS trust
+failures and integrity errors stop immediately. Opt-in setup status reports
+only bounded error categories/numbers and attempt index, never URLs or tokens.
+Runtime reuse now pins the full native-ARM64-verified build169 kit; no native
+interpreter/converter change or new native execution result is asserted in this
+UI-only lane.
+
+A successful CDN-token refresh is retained only in the downloader's memory for
+the same account/depot/host, up to five minutes or its earlier Steam expiry.
+Subsequent chunks reuse it; a repeated refusal remains terminal. Offline actual
+HTTP fixtures cover reuse, expiry, host isolation and account replacement.
