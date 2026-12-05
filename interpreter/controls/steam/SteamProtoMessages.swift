@@ -741,13 +741,13 @@ struct CMsgClientPICSProductInfoResponse {
     var packages: [PackageInfo] = []
     var unknownApps: [UInt32] = []
     var unknownPackages: [UInt32] = []
-    // Field 6: how many more PICSProductInfoResponse messages are coming for this job.
-    // When 0, all parts have been received.
-    var pendingResponseCount: Int32 = 0
+    // Valve field 6 is bool response_pending, not a response count.
+    var responsePending = false
 
     static func deserialize(from data: Data) throws -> Self {
         var decoder = ProtobufDecoder(data)
         var msg = Self()
+        var sawPending=false
 
         while let tag = try decoder.readTag() {
             switch tag.fieldNumber {
@@ -780,7 +780,12 @@ struct CMsgClientPICSProductInfoResponse {
                 }
                 msg.packages.append(pkg)
             case 4: msg.unknownPackages.append(UInt32(truncatingIfNeeded: try decoder.readVarint()))
-            case 6: msg.pendingResponseCount = Int32(truncatingIfNeeded: try decoder.readVarint())
+            case 6:
+                guard tag.wireType == .varint,!sawPending else { throw SteamError.invalidMessage }
+                sawPending=true
+                let count=try decoder.readVarint()
+                guard count<=1 else { throw SteamError.invalidMessage }
+                msg.responsePending=count==1
             default: try decoder.skip(wireType: tag.wireType)
             }
         }

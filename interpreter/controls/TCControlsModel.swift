@@ -26,6 +26,7 @@ import Foundation
     @Published var menu = false
     @Published var help = false
     @Published var cloud = false
+    @Published var gameDownloads = false
     @Published var layoutSettings = false
     @Published var namingLayout = false
     @Published var newLayoutName = ""
@@ -181,7 +182,7 @@ import Foundation
     func setAcceleration(_ value: Double) { guard value.isFinite else { return };acceleration=min(max(value,0),1);persist() }
     func setGridSnap(_ value: Bool) { gridSnap = value; if !editing { persist() } }
     @discardableResult func toggleToolbar() -> Bool {
-        guard !editing, !menu, !help, !cloud, !layoutSettings else { return false }
+        guard !editing, !menu, !help, !cloud, !layoutSettings, !gameDownloads else { return false }
         TCControlReset(); toolbarVisible.toggle(); return true
     }
     func setTrackpad(_ value: Bool) { TCControlReset(); trackpad = value; persist() }

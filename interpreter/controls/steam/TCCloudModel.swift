@@ -62,6 +62,7 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
     private var signInTask: Task<Void, Never>?
     private var guardTask: Task<Void, Never>?
     private var contentProbeTask: Task<Void,Never>?
+    private var gameSessionID: UUID?
     private var audited: SteamCloudListing?
 
     init() {
@@ -163,6 +164,25 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
         }
     }
     func cancelSignIn() { signInTask?.cancel(); guardTask?.cancel() }
+    // Share the authenticated account; serialize downloads with Cloud.
+    // Only a separate staging tree is written, never active game saves.
+    func withGameSession<T>(_ body:@MainActor (SteamSession) async throws -> T) async throws -> T {
+        guard !busy,!authenticating,!startupBlocked,account != nil else {
+            throw SteamError.authenticationFailed("Finish Steam sign-in and startup sync first.")
+        }
+        gameSessionID=UUID();busy=true
+        defer { gameSessionID=nil;busy=false }
+        do {
+            try Task.checkCancellation();try await session.ensureConnected()
+            guard session.connectionState == .authenticated,session.steamID>0 else { throw SteamError.disconnected }
+            let value=try await body(session);try Task.checkCancellation()
+            await session.disconnectGracefully();return value
+        } catch { await session.disconnectGracefully();throw error }
+    }
+    func cancelGameSession() {
+        guard let id=gameSessionID else { return }
+        Task { if gameSessionID==id { await session.disconnectGracefully() } }
+    }
     func signOut() {
         guard !busy else { return }
         Task {
@@ -343,6 +363,28 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
         let documents=FileManager.default.urls(for:.documentDirectory,in:.userDomainMask)[0]
         let configURL=documents.appendingPathComponent("TCContent-selection.json")
         let statusURL=documents.appendingPathComponent("TCContent-probe-status.json")
+        // Read-only live metadata diagnostic uses the same production catalog.
+        if let data=try? TCCloudStore.bounded(configURL),data.count<=4096,
+           let selection=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
+           selection["mode"] as? String == "catalog",(selection["schema"] as? NSNumber)?.intValue==1,
+           let nonce=selection["nonce"] as? String,UUID(uuidString:nonce) != nil {
+            contentProbeTask=Task {
+                defer{contentProbeTask=nil}
+                var record:[String:Any]=["schema":1,"nonce":nonce,"success":false,"phase":"failed"]
+                do {
+                    let value=try await withGameSession { session in
+                        let version=try await SteamGameCatalog(session:session).current()
+                        let hosts=try await SteamContentDirectory().servers(cell:session.cellID)
+                        return (version,hosts.count)
+                    }
+                    record.merge(["success":true,"phase":"catalog_ready","manifest_id":String(value.0.manifest),
+                                  "build_id":value.0.build ?? "","https_hosts":value.1,
+                                  "game_content_downloaded":false,"cloud_upload":false]){_,new in new}
+                } catch { record["reason"]="Official Steam metadata lookup did not complete." }
+                if let data=try? JSONSerialization.data(withJSONObject:record,options:.sortedKeys){try? data.write(to:statusURL,options:.atomic)}
+            }
+            return true
+        }
         guard let bytes=try? TCCloudStore.bounded(configURL),bytes.count<=4096,
               let config=(try? JSONSerialization.jsonObject(with:bytes)) as? [String:Any],
               (config["schema"] as? NSNumber)?.intValue == 1,

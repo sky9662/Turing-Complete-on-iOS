@@ -92,6 +92,7 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                                 .font(BCDStyle.body(13)).foregroundStyle(BCDStyle.textSoft)
                             Button("Help & licences") { model.help = true }
                             Button("Steam Cloud") { TCControlReset(); model.menu = false; model.cloud = true }
+                            Button("Download game from Steam") { TCControlReset();model.menu=false;model.gameDownloads=true }
                             if let error = model.error { Text(error).foregroundStyle(BCDStyle.alert).font(BCDStyle.body(13)) }
                         }.foregroundStyle(BCDStyle.text).padding(18)
                     }.frame(width: min(400, screen.width - 24), height: min(600, screen.height - 110))
@@ -110,6 +111,7 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
         }.ignoresSafeArea().preferredColorScheme(.dark)
         .sheet(isPresented: $model.help, onDismiss: { model.toolbarVisible = false }) { TCControlsLegal() }
         .sheet(isPresented: $model.cloud, onDismiss: { model.toolbarVisible = false }) { TCCloudView() }
+        .sheet(isPresented: $model.gameDownloads, onDismiss: { TCControlReset();model.toolbarVisible=false }) { TCGameDownloadsView() }
         .sheet(isPresented: $model.layoutSettings) { TCLayoutSettings(model: model, sync: model.layoutSync) }
         .confirmationDialog("Save changes to \(model.layouts.activeName)?",isPresented:$model.choosingSave,titleVisibility:.visible) {
             Button("Update this saved layout") { model.finishEditing(updateSaved:true) }

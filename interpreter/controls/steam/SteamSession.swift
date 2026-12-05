@@ -53,6 +53,7 @@ class SteamSession {
 
     private struct PICSAccumulator {
         var messages: [SteamMessageCodec.IncomingMessage]
+        var bytes = 0
         var continuation: CheckedContinuation<[SteamMessageCodec.IncomingMessage], Error>
     }
     private var pendingPICSJobs: [UInt64: PICSAccumulator] = [:]
@@ -514,7 +515,7 @@ class SteamSession {
         }
     }
 
-    /// Send a PICSProductInfo request and collect all response messages until pendingResponseCount == 0.
+    /// Collect PICS parts until Valve's response_pending bool is false.
     /// Steam splits large PICS responses across multiple messages with the same jobidTarget.
     func sendAndWaitPICS(
         eMsg: EMsg,
@@ -671,13 +672,24 @@ class SteamSession {
         }
 
         // Accumulate multi-part PICSProductInfoResponse messages.
-        // Steam sends several responses per request; pendingResponseCount counts down to 0.
+        // Steam sends several responses per request while response_pending is true.
         if message.rawEMsg == EMsg.clientPICSProductInfoResponse.rawValue,
            message.header.jobidTarget != UInt64.max,
            var acc = pendingPICSJobs[message.header.jobidTarget] {
+            guard acc.messages.count<64,message.body.count<=32*1024*1024,
+                  acc.bytes<=32*1024*1024-message.body.count else {
+                pendingPICSJobs.removeValue(forKey:message.header.jobidTarget)
+                acc.continuation.resume(throwing:SteamError.invalidMessage);return
+            }
+            acc.bytes+=message.body.count
             acc.messages.append(message)
-            let pending = (try? CMsgClientPICSProductInfoResponse.deserialize(from: message.body))?.pendingResponseCount ?? 0
-            if pending == 0 {
+            let pending:Bool
+            do { pending=try CMsgClientPICSProductInfoResponse.deserialize(from:message.body).responsePending }
+            catch {
+                pendingPICSJobs.removeValue(forKey:message.header.jobidTarget)
+                acc.continuation.resume(throwing:error);return
+            }
+            if !pending {
                 pendingPICSJobs.removeValue(forKey: message.header.jobidTarget)
                 acc.continuation.resume(returning: acc.messages)
             } else {

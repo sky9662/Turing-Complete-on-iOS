@@ -180,3 +180,20 @@ A fresh request ID, actual orientation/bounds and any UIKit error code are
 recorded in the own-app Documents directory. No device KVC/private API or system
 rotation-lock change is used. Touchpad resizing cancels any in-progress drag,
 rebasing finger coordinates so folding/rotation cannot carry an old centroid.
+
+## On-device Steam download entry
+Build 166 adds **Download game from Steam** to control settings. It reuses the
+account/password/Steam Guard sign-in, offers tested Mac version 2.1.334 by default
+or the current public Mac manifest from PICS, and uses Steam depot authorization,
+HTTPS directory discovery, verified resumable staging and the existing local IPA
+converter. The share sheet exports the resulting app for normal on-device signing
+and installation. Downloading never uploads Cloud saves or replaces the running
+game. The latest version may be incompatible and fails closed.
+
+This entry currently lives inside the existing game app. A clean, source-only
+setup IPA (without game files) remains separate work; do not claim first-install
+computer-free setup is complete. Catalog fixtures cover bounded text VDF, exact
+app/depot/account identity, Valve's boolean response_pending framing, cancellation
+and HTTPS directory bounds/redirect rejection without accounts or network.
+Official field reference:
+https://github.com/SteamTracking/Protobufs/blob/master/steam/steammessages_clientserver_appinfo.proto

@@ -9,6 +9,11 @@ private enum TCConversionFailure: Error { case invalid, io, unsupported }
 
 
 enum TCConversionJob {
+    static func bundledAdapter() throws -> Data {
+        guard let url=Bundle(for:TCConversionAnchor.self).url(forResource:"trampoline",withExtension:"o") else { throw TCConversionFailure.io }
+        let data=try Data(contentsOf:url)
+        guard !data.isEmpty,data.count<=128*1024 else { throw TCConversionFailure.invalid };return data
+    }
     struct Image: Codable, Sendable { let name: String, source_sha256: String, output_sha256: String; let output_bytes: Int }
     struct Result: Sendable { let source: String, output: String; let size: Int; let images: [Image]; let package: TCPhonePackage.Result? }
     static func hex(_ data: Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
