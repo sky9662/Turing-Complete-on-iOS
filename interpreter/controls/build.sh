@@ -14,6 +14,7 @@ mkdir -p "$1"
 out="$(cd "$1" && pwd)"
 python3 "$source_dir/prepare_imgui.py" "$out/imgui-api"
 bash "$source_dir/tests/imgui/check.sh" "$out/imgui-host" "$out/imgui-api"
+bash "$source_dir/tests/render_probe/check.sh" "$out/render-observation-host"
 bash "$source_dir/tests/catalog/check.sh" "$out/catalog-early"
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 fw="$out/TCControls.framework"
@@ -33,7 +34,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>174</string>
+<key>CFBundleVersion</key><string>175</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>

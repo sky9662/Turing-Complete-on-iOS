@@ -1,5 +1,21 @@
 # Local keyboard, mouse and touchpad controls
 
+Build 175 adds the opt-in `render_status` observation for investigating device
+display changes. It reads the already loaded signed AppKitShim/MesaCore SDKs:
+logical host/root/shim rectangles, host and shim scales, Mesa/Metal drawable
+dimensions, current GL viewport and draw framebuffer. It never refreshes,
+resizes, makes a context current, flushes, reads the GL error flag or changes
+GL state. Normal play performs none of these diagnostic reads/writes. A raw
+viewport may be a deliberate subrectangle/offscreen pass; it is not a camera
+diagnosis. This observation is preparation for device investigation, not a
+claim that the Duo cold-start/map-aspect issue is fixed.
+
+The independent native host fixture uses a real shared-library boundary with
+2x/3x geometry, stale rotated buffers, subviewports/FBOs, nonfinite scales,
+no context and low-DPI opt-out. It verifies that reads preserve all provider
+geometry/GL state; mutating context/viewport/flush calls abort in the fixture.
+The test-only provider lookup and export are compiled out of shipped SDKs.
+
 Build 174 keeps the editor toolbar on one line: a fitting text-and-icon bar
 falls back to compact Add/Grid/Revert icons, retaining Layouts and Done labels,
 accessible names, and 44-point minimum buttons. The independent baseline for

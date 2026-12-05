@@ -15,6 +15,7 @@ void TCPerformanceEnd(void);
 void TCReadLocalControlWhileStarting(void);
 void TCWindowGeometryWriteStatus(void);
 void TCImGuiWriteStatus(void);
+void TCRenderWriteStatus(void);
 int TCAudioProbeStart(void);
 int TCAudioProbeStartCase(int selected);
 int TCMemoryProbeWrite(void);

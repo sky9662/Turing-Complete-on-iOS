@@ -380,6 +380,7 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
                 TCOrientationSupport.request(scene,mode:Int((x*2).rounded()))
             } else { TCWindowGeometryWriteStatus() }
         case 46: TCImGuiWriteStatus()
+        case 49: TCRenderWriteStatus()
         case 47:
             guard model.editing,
                   let pinch = view.gestureRecognizers?.first(where: { $0 is UIPinchGestureRecognizer }) as? UIPinchGestureRecognizer,

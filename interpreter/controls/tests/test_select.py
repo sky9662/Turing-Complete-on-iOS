@@ -23,7 +23,8 @@ class Selection(unittest.TestCase):
             self.assertFalse(self.selected(['interpreter/controls/converter/'+name]))
     def test_native_window_lifecycle(self):
         for name in ['window_geometry.m','cloud_launch.m','main_stack.m','imgui_modal.cpp',
-                     'imgui_engine.m','imgui_modal_status.h','prepare_imgui.py','build_imgui.sh']:
+                     'imgui_engine.m','imgui_modal_status.h','prepare_imgui.py','build_imgui.sh','render_probe.m']:
             self.assertFalse(self.selected(['interpreter/controls/'+name]))
         self.assertFalse(self.selected(['interpreter/controls/tests/imgui/main.cpp']))
+        self.assertFalse(self.selected(['interpreter/controls/tests/render_probe/provider.m']))
 if __name__=='__main__':unittest.main()
