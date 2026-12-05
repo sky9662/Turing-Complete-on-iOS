@@ -20,6 +20,8 @@ selects the offset copies; the 64-control limit rejects the whole operation.
 Save as new asks for a unique name. Finishing edits to a saved layout offers
 explicit update, named new copy, or current controls without replacing the
 saved profile. Current controls are persisted separately from named profiles.
+If saving fails, the editor stays open with the pending controls and an error;
+the previous saved configuration is preserved so the player can retry or revert.
 
 The app-local window adapter keeps the pinned AppKit shim's stored window/view
 rectangles consistent with UIKit's actual host bounds. Missing backing-rectangle

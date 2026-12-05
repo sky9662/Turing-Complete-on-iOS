@@ -199,7 +199,9 @@ import Foundation
     func finishEditing(updateSaved: Bool) {
         let previous = profiles
         if updateSaved, let i = profiles.firstIndex(where:{ $0.id == layouts.activeID }) { profiles[i].items = items }
-        if !persist() { profiles = previous; refreshLayouts(); if updateSaved { return } }
+        // A failed write must keep the editor and its unsaved controls visible,
+        // including when the player is not replacing a named layout.
+        if !persist() { profiles = previous; refreshLayouts(); return }
         editing = false; toolbarVisible = false; select(nil); baseline = items; choosingSave = false
     }
     func revert() { TCControlReset(); items = baseline; select(nil); refreshLayouts() }
