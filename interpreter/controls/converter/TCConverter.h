@@ -29,6 +29,11 @@ int TCRetagMachO(const uint8_t* input,size_t inputSize,
 // signed event adapter dependency. No instructions or load commands change.
 int TCRetargetAudio(const uint8_t* input,size_t inputSize,
                     uint8_t** output,size_t* outputSize);
+// Retarget the three existing ordinary UI API imports to the existing signed
+// event adapter. Caller must establish its separately validated provider ABI.
+// Both import tables agree; no instructions, dependencies or signatures change.
+int TCRetargetImGui(const uint8_t* input,size_t inputSize,
+                    uint8_t** output,size_t* outputSize);
 // Bounded JSON metadata for an iOS image. exportsOnly permits inspecting a
 // trusted bundled framework with legacy bindings; full reports require the
 // validated chained/nlist tables. Reads bytes only, including signed images.

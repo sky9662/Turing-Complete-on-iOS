@@ -7,6 +7,7 @@ sys.path.insert(0, str(ROOT / 'scripts'))
 sys.path.insert(0, str(ROOT / 'interpreter/controls/tests'))
 from tc_windows import commands, convert, inspect, normalize_linkedit_string_pool
 from test_audio_retarget import fixture, retarget, ADAPTER
+from test_imgui_retarget import fixture as ui_fixture, retarget as ui_retarget, extra_command
 
 EXECUTABLE, SOURCE = map(pathlib.Path, sys.argv[1:3])
 LEGACY = pathlib.Path(sys.argv[3]) if len(sys.argv)>3 else None
@@ -122,6 +123,32 @@ class Metadata(unittest.TestCase):
         self.invoke('audio',bytes(bad),valid=False)
         self.invoke('audio',raw[:600],valid=False)
         self.invoke('audio',raw.replace(b'TCEvents',b'XXEvents'),valid=False)
+
+    def test_imgui_three_formats_match_independent_python(self):
+        for fmt in (1,2,3):
+            with self.subTest(fmt=fmt):
+                raw=ui_fixture(fmt);expected,_=ui_retarget(raw)
+                actual=self.invoke('imgui',raw)
+                self.assertEqual(actual,expected)
+                self.invoke('imgui',actual,valid=False)
+
+    def test_imgui_refuses_missing_duplicate_weak_and_wrong_provider(self):
+        raw=ui_fixture();variants=[raw[:600],raw.replace(b'_igBeginPopupModal',b'_xxBeginPopupModal'),
+                                  raw.replace(b'TCEvents',b'XXEvents')]
+        value=struct.unpack_from('<I',raw,540)[0]
+        mutations=[(540,'I',(value&~0xff)|2),(540,'I',value|0x100),
+                   (774,'H',2<<8),(774,'H',(1<<8)|0x40),
+                   (544,'I',value),(784,'I',struct.unpack_from('<I',raw,768)[0])]
+        for offset,fmt,value in mutations:
+            bad=bytearray(raw);struct.pack_into('<'+fmt,bad,offset,value);variants.append(bytes(bad))
+        for offset,value in [(4,7),(8,2),(24,0),(520,0xffffffff),(524,0xffffffff),
+                             (528,0xffffffff),(532,4),(536,1)]:
+            bad=bytearray(raw);struct.pack_into('<I',bad,offset,value);variants.append(bytes(bad))
+        for command in [struct.pack('<4I',0x1d,16,0,0),struct.pack('<6I',0x2c,24,0,0,1,0),
+                        struct.pack('<12I',0x80000022,48,0,0,0,4,0,0,0,0,0,0)]:
+            variants.append(extra_command(raw,command))
+        for index,bad in enumerate(variants):
+            with self.subTest(index=index):self.invoke('imgui',bad,valid=False)
 
     def test_metadata_report_matches_independent_file_parser(self):
         raw=self.invoke('retag',SOURCE.read_bytes())

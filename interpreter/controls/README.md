@@ -1,5 +1,26 @@
 # Local keyboard, mouse and touchpad controls
 
+Build 172 adds a bounded viewport-position adapter for the fixed tested depot
+profile only. It forwards ordinary `igBegin` (including a null open pointer),
+`igBeginPopupModal` and `igSetNextWindowPos` to the installed game's original
+signed provider. Using pinned Dear ImGui 1.92.6 public C++ API types avoids the
+old/new cimgui vector-return ABI difference. On a viewport change, a floating
+window outside the new work area receives a fitting position **before Begin**;
+valid caller auto-layout wins. Size, return value, open state and same-viewport
+user positions are preserved. Fixed/child/tooltip windows are not moved. The
+32-entry thread-local cache performs no per-frame file writes. The opt-in
+`modal_status` test action writes a bounded own-app observation; normal play
+does not. Unknown manifests keep original imports; unsupported API versions
+forward without querying layout. Source-only Setup never loads game code.
+
+`prepare_imgui.py` pins public MIT headers and source by commit and SHA-256;
+the full license, exact archive and provenance accompany TCControls.framework.
+Only header types enter TCEvents. Independent shared-library host fixtures use
+the real upstream implementation with sanitizers, regular NULL-open windows,
+popups, real mouse clicks after relocation, explicit auto-layout, fixed windows,
+changing titles, intentional positions, context resets and bounded-cache tests.
+These host results do not establish device gameplay or the Duo orientation fix.
+
 The editable Mouse picker includes Left click, Right click and Middle click
 (M3). Middle supports press/release, dragging and tap-to-hold; shared bindings
 use reference counts and background/reset releases all three buttons. Existing

@@ -422,7 +422,8 @@ extern "C" int TCRetagMachO(const uint8_t* input,size_t inputSize,const TCPathMa
   }catch(const std::bad_alloc&) {return 2;}catch(...) {return 1;}
 }
 
-static Bytes retargetAudio(const Bytes& raw) {
+static Bytes retargetImports(const Bytes& raw,const std::string& provider,const std::set<std::string>& namesToMove) {
+  require(!namesToMove.empty() && namesToMove.size()<=16);
   const auto cs=TCRetagDetail::parseCommands(raw);
   require((word(raw,24)&0x80)!=0 && (word(raw,24)&0x100)==0);
   const std::set<uint32_t> loads={0xc,0x80000018,0x8000001f,0x20,0x80000023};
@@ -432,7 +433,7 @@ static Bytes retargetAudio(const Bytes& raw) {
     if(loads.count(c.kind)) {
       require(d.size()>=24);ordinal++;
       const auto name=TCRetagDetail::stringAt(d,word(d,8));
-      if(name=="/System/Library/Frameworks/OpenAL.framework/OpenAL") {require(!old);old=ordinal;}
+      if(name==provider) {require(!old);old=ordinal;}
       if(name=="@executable_path/Frameworks/TCEvents.framework/TCEvents") {require(!next);next=ordinal;}
     }
     if(c.kind==0x32) {require(d.size()>=24 && word(d,8)==2);platforms++;}
@@ -446,7 +447,7 @@ static Bytes retargetAudio(const Bytes& raw) {
     if(c.kind==0x80000034) {require(fixups.empty() && d.size()==16);fixups=d;}
     if(c.kind==2) {require(symbols.empty() && d.size()==24);symbols=d;}
   }
-  require(platforms==1 && old>0 && next>0 && next<0xf0 && !fixups.empty() && !symbols.empty());
+  require(platforms==1 && old>0 && old<0xf0 && next>0 && next<0xf0 && old!=next && !fixups.empty() && !symbols.empty());
   const uint64_t offset=word(fixups,8),size=word(fixups,12);
   require(size>=28 && offset<=raw.size() && size<=raw.size()-offset);
   const uint64_t imports=word(raw,offset+8),names=word(raw,offset+12),count=word(raw,offset+16);
@@ -459,16 +460,17 @@ static Bytes retargetAudio(const Bytes& raw) {
     const auto last=std::find(first,raw.begin()+end,0);require(last!=raw.begin()+end);
     return std::string(first,last);
   };
-  Bytes output=raw;size_t chainedCount=0,symbolCount=0;
+  Bytes output=raw;std::map<std::string,size_t> chainedCount,symbolCount;
   for(uint64_t i=0;i<count;i++) {
     const auto pos=offset+imports+i*stride;
     const uint64_t value=format==3 ? wide(raw,pos) : word(raw,pos);
     const uint64_t name=format==3 ? value>>32 : value>>9;
     require(name<size-names);
-    if(string(offset+names+name,offset+size)!="_alBufferData")continue;
+    const auto symbolName=string(offset+names+name,offset+size);
+    if(!namesToMove.count(symbolName))continue;
     const uint64_t mask=format==3 ? 0xffff : 0xff,weak=format==3 ? 0x10000 : 0x100;
     require((value&mask)==old && (value&weak)==0);
-    put(output,pos,(value&~mask)|next,format==3 ? 8 : 4);chainedCount++;
+    put(output,pos,(value&~mask)|next,format==3 ? 8 : 4);chainedCount[symbolName]++;
   }
   const uint64_t symoff=word(symbols,8),nsyms=word(symbols,12),stroff=word(symbols,16),strsize=word(symbols,20);
   require(symoff<=raw.size() && nsyms<=(raw.size()-symoff)/16 && stroff<=raw.size() && strsize<=raw.size()-stroff);
@@ -476,10 +478,13 @@ static Bytes retargetAudio(const Bytes& raw) {
     const auto pos=symoff+16*i;const auto index=word(raw,pos);const auto kind=raw[pos+4];
     const uint16_t desc=uint16_t(raw[pos+6])|uint16_t(raw[pos+7])<<8;
     if((kind&0xe0) || (kind&0xe) || !(kind&1) || wide(raw,pos+8) || index>=strsize)continue;
-    if(string(stroff+index,stroff+strsize)!="_alBufferData")continue;
-    require((desc>>8)==old);put(output,pos+6,(desc&0xff)|(next<<8),2);symbolCount++;
+    const auto symbolName=string(stroff+index,stroff+strsize);
+    if(!namesToMove.count(symbolName))continue;
+    require((desc&0x40)==0 && (desc>>8)==old);
+    put(output,pos+6,(desc&0xff)|(next<<8),2);symbolCount[symbolName]++;
   }
-  require(chainedCount==1 && symbolCount==1);return output;
+  for(const auto& name:namesToMove)require(chainedCount[name]==1 && symbolCount[name]==1);
+  return output;
 }
 
 extern "C" int TCRetargetAudio(const uint8_t* input,size_t inputSize,uint8_t** output,size_t* outputSize) {
@@ -487,7 +492,19 @@ extern "C" int TCRetargetAudio(const uint8_t* input,size_t inputSize,uint8_t** o
   if(outputSize) *outputSize=0;
   if(!output || !outputSize || !input || inputSize<32 || inputSize>128*1024*1024)return 1;
   try {
-    const auto data=retargetAudio(Bytes(input,input+inputSize));
+    const auto data=retargetImports(Bytes(input,input+inputSize),"/System/Library/Frameworks/OpenAL.framework/OpenAL",{"_alBufferData"});
+    auto* result=static_cast<uint8_t*>(std::malloc(data.size()));if(!result)return 2;
+    std::memcpy(result,data.data(),data.size());*output=result;*outputSize=data.size();return 0;
+  }catch(const std::bad_alloc&) {return 2;}catch(...) {return 1;}
+}
+
+extern "C" int TCRetargetImGui(const uint8_t* input,size_t inputSize,uint8_t** output,size_t* outputSize) {
+  if(output) *output=nullptr;
+  if(outputSize) *outputSize=0;
+  if(!output || !outputSize || !input || inputSize<32 || inputSize>128*1024*1024)return 1;
+  try {
+    const auto data=retargetImports(Bytes(input,input+inputSize),"@executable_path/Frameworks/game_engine.dylib",
+                                   {"_igBegin","_igBeginPopupModal","_igSetNextWindowPos"});
     auto* result=static_cast<uint8_t*>(std::malloc(data.size()));if(!result)return 2;
     std::memcpy(result,data.data(),data.size());*output=result;*outputSize=data.size();return 0;
   }catch(const std::bad_alloc&) {return 2;}catch(...) {return 1;}

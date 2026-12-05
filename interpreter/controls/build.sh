@@ -12,6 +12,8 @@ print(f'PASS: {len(commands)} app-local test commands fit the bounded parser')
 PY
 mkdir -p "$1"
 out="$(cd "$1" && pwd)"
+python3 "$source_dir/prepare_imgui.py" "$out/imgui-api"
+bash "$source_dir/tests/imgui/check.sh" "$out/imgui-host" "$out/imgui-api"
 bash "$source_dir/tests/catalog/check.sh" "$out/catalog-early"
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 fw="$out/TCControls.framework"
@@ -31,7 +33,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>171</string>
+<key>CFBundleVersion</key><string>172</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -39,6 +41,8 @@ PLIST
 xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/TCAppIcons.swift" "$source_dir/icons/main.swift" -o "$out/icon-render"
 "$out/icon-render" "$fw/AppIcons"
 cp "$source_dir/LICENSE" "$source_dir/LICENSE-BCD.md" "$source_dir/THIRD-PARTY-NOTICES.md" "$source_dir/README.md" "$fw/"
+cp "$out/imgui-api/LICENSE.txt" "$fw/LICENSE-ImGui.txt"
+cp "$out/imgui-api/ImGui-API-source.tar.gz" "$out/imgui-api/ImGui-API-provenance.json" "$fw/"
 cp "$source_dir/steam/LICENSE-EXCEPTION.md" "$fw/"
 cmp "$source_dir/steam/LICENSE-Zstandard.txt" "$out/chunk-ios/dependency/zstd-1.6.0/LICENSE"
 cp "$source_dir/steam/LICENSE-Zstandard.txt" "$fw/"
@@ -100,3 +104,4 @@ xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5
 xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined "$source_dir/tests/audio_pcm.c" -o "$out/audio-pcm-test"
 "$out/audio-pcm-test"
 python3 "$source_dir/tests/test_audio_retarget.py"
+python3 "$source_dir/tests/test_imgui_retarget.py"

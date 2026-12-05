@@ -1,5 +1,13 @@
 # Turing Complete adapter dependency additions (2026-12-04)
 
+The window-position adapter uses the unmodified MIT public API headers of Dear
+ImGui 1.92.6, Copyright (c) 2014-2026 Omar Cornut, commit
+6ded5230d043aa32c755e65c910c2af5002fb9f9. Only public header types are compiled
+into TCEvents; the upstream implementation is used solely in independent host
+fixtures. TCControls.framework contains LICENSE-ImGui.txt, the exact source
+archive and ImGui-API-provenance.json. prepare_imgui.py pins and verifies its
+SHA-256. imgui_modal.cpp and imgui_engine.m are independently authored adapters.
+
 The retained BCD/Madeira notice below describes that upstream project; this
 adapter includes only the scoped files identified in README.md and steam/README.md.
 It does not include the upstream Wine/FEX/download application.

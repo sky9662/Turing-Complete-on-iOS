@@ -64,6 +64,29 @@ enum TCConversionJob {
         defer { TCConverterFree(pointer) }
         return Data(bytes:pointer,count:size)
     }
+    static func viewport(_ input: Data) throws -> Data {
+        var pointer: UnsafeMutablePointer<UInt8>?, size = 0
+        let rc = input.withUnsafeBytes { bytes in
+            TCRetargetImGui(bytes.bindMemory(to:UInt8.self).baseAddress,input.count,&pointer,&size)
+        }
+        guard rc == 0, let pointer, size == input.count else { throw TCConversionFailure.unsupported }
+        defer { TCConverterFree(pointer) }
+        return Data(bytes:pointer,count:size)
+    }
+    // Only this verified depot profile has the pinned 1.92.6 public C++ API.
+    // Other manifests retain their original UI imports. Parsing exports never
+    // loads or executes a downloaded library.
+    static func supportsViewport(manifest: UInt64, engine: Data) throws -> Bool {
+        guard manifest == 2610613588877235445 else { return false }
+        let required: Set<String> = ["_igBegin","_igBeginPopupModal","_igSetNextWindowPos",
+            "__ZN5ImGui10GetVersionEv","__ZN5ImGui17GetCurrentContextEv",
+            "__ZN5ImGui13GetFrameCountEv","__ZN5ImGui15GetMainViewportEv",
+            "__ZN5ImGui12GetWindowPosEv","__ZN5ImGui13GetWindowSizeEv",
+            "__ZN5ImGui16SetNextWindowPosERK6ImVec2iS2_"]
+        let exports = Set(try TCConversionMetadata.read(engine,exportsOnly:true).exports)
+        guard required.isSubset(of:exports) else { throw TCConversionFailure.unsupported }
+        return true
+    }
     static func write(_ output: Data, folder: Int32, name: String) throws {
         let temporary = name+".new", size = output.count
         let fd = TCInstallFile(folder,temporary,UInt64(size))
@@ -135,6 +158,15 @@ enum TCConversionJob {
             if image == "Turing Complete" { output = try audio(output) }
             try write(output,folder:folder,name:image+".ios.unsigned")
             images.append(Image(name:image,source_sha256:hex(source),output_sha256:hex(output),output_bytes:output.count))
+        }
+        let engine = try read(folder,"game_engine.dylib.ios.unsigned",maximum:128*1024*1024)
+        if try supportsViewport(manifest:manifest,engine:engine) {
+            let mainName = "Turing Complete.ios.unsigned"
+            let output = try viewport(read(folder,mainName,maximum:128*1024*1024))
+            try write(output,folder:folder,name:mainName)
+            guard let index = images.firstIndex(where: { $0.name == "Turing Complete" }) else { throw TCConversionFailure.invalid }
+            images[index] = Image(name:images[index].name,source_sha256:images[index].source_sha256,
+                output_sha256:hex(output),output_bytes:output.count)
         }
         try write(JSONEncoder().encode(images),folder:folder,name:"images.json")
         let archive: TCPhonePackage.Result?
