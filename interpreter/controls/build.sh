@@ -12,6 +12,7 @@ print(f'PASS: {len(commands)} app-local test commands fit the bounded parser')
 PY
 mkdir -p "$1"
 out="$(cd "$1" && pwd)"
+bash "$source_dir/tests/catalog/check.sh" "$out/catalog-early"
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
 fw="$out/TCControls.framework"
 mkdir -p "$fw"
@@ -30,7 +31,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>167</string>
+<key>CFBundleVersion</key><string>168</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -91,8 +92,6 @@ xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5
 "$out/steam-auth-test"
 xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/content_authorization/main.swift" -o "$out/steam-content-auth-test"
 "$out/steam-content-auth-test"
-xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/catalog/main.swift" -o "$out/steam-catalog-test"
-"$out/steam-catalog-test"
 xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/content_download/main.swift" -o "$out/steam-content-download-test"
 "$out/steam-content-download-test" "$source_dir/tests/content_download/fixture.json" "$out/install-test-data"
 xcrun --sdk macosx swiftc -target "$(uname -m)-apple-macos14.0" -swift-version 5 -O "${steam_host[@]}" "${steam_link[@]}" "$source_dir/tests/content/main.swift" -o "$out/steam-content-test"

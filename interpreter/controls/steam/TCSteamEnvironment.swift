@@ -3,12 +3,6 @@
 import Foundation
 import Security
 
-// Transport diagnostics are intentionally disabled: no response bodies, token
-// fragments, account identifiers or save names go to the game's stdout logs.
-enum SteamLog {
-    static func trace(_ text: @autoclosure () -> String) {}
-    static func event(_ text: @autoclosure () -> String) {}
-}
 enum SteamDevice {
     static let name = "Turing Complete iOS"
     // Valve's EOSType (SteamKit's generated SteamLanguage.cs): report iOS,

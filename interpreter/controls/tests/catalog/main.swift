@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Synthetic product metadata only. No login, account, CDN or live network.
 import Foundation
+func stage(_ name:String){FileHandle.standardError.write(Data(("Catalog stage: "+name+"\n").utf8))}
 func fixtureFailure(_ message:String="",file:StaticString=#fileID,line:UInt=#line)->Never {
     FileHandle.standardError.write(Data("Catalog fixture failure at \(file):\(line): \(message)\n".utf8));exit(1)
 }
@@ -98,11 +99,15 @@ struct DirectoryReply:SteamContentHTTPTransport {
     func reject(_ label:String,_ body:() async throws->Void) async {
         do{try await body();fixtureFailure(label)}catch{checks+=1}
     }
+    stage("modern text VDF")
     check(try SteamGameCatalog.version(Data(valid.utf8))==SteamGameVersion(manifest:42,build:"7"),"modern Mac public version")
+    stage("legacy text VDF")
     let legacy=valid.replacingOccurrences(of:"{ \"gid\" \"42\" }",with:"\"42\"")
     check(try SteamGameCatalog.version(Data((legacy+"\0").utf8)).manifest==42,"legacy manifest and one terminal NUL")
+    stage("unknown duplicate VDF keys")
     let duplicates=valid.replacingOccurrences(of:"\"appid\"",with:"\"noise\" \"a\" \"noise\" \"b\" \"appid\"")
     check(try SteamGameCatalog.version(Data(duplicates.utf8)).manifest==42,"unknown repeated keys cannot override a selected field")
+    stage("VDF refusals")
     for text in [
         valid.replacingOccurrences(of:"\"appid\" \"1444480\"",with:"\"appid\" \"1\""),
         valid.replacingOccurrences(of:"\"1444482\"",with:"\"1444481\""),
@@ -120,9 +125,12 @@ struct DirectoryReply:SteamContentHTTPTransport {
     await reject("key bound"){_ = try SteamGameKV.parse(Data((String(repeating:"k",count:1025)+" v").utf8))}
     await reject("string bound"){_ = try SteamGameKV.parse(Data(("key \""+String(repeating:"v",count:65537)+"\"").utf8))}
     await reject("node bound"){_ = try SteamGameKV.parse(Data(String(repeating:"key value ",count:50001).utf8))}
+    stage("single PICS reply")
     let normal=CatalogSession();check(try await SteamGameCatalog(session:normal).current().manifest==42,"real request/response path with synthetic PICS")
+    stage("multipart PICS reply")
     let parts=CatalogSession();parts.products=[product(valid,pending:true),product(nil)]
     check(try await SteamGameCatalog(session:parts).current().manifest==42,"response_pending is a bool; terminal empty part is required")
+    stage("PICS refusal/account/cancellation")
     let configurations:[(CatalogSession)->Void] = [
         {$0.accessBody=access(1)},{$0.accessBody=access(4296411776)},{$0.accessBody=access(denied:true)},{$0.protobuf=false},{$0.tokenKind = .clientGetDepotDecryptionKeyResponse},
         {$0.products=[product(id:1)]},{$0.products=[product(missing:true)]},{$0.products=[]},
@@ -136,6 +144,7 @@ struct DirectoryReply:SteamContentHTTPTransport {
     await reject("duplicate pending framing"){_ = try CMsgClientPICSProductInfoResponse.deserialize(from:duplicate.data)}
     let cancelled=CatalogSession(),task=Task{try await SteamGameCatalog(session:cancelled).current()};task.cancel()
     await reject("cancel before network"){_ = try await task.value};check(cancelled.requests==0,"cancelled lookup sends no PICS requests")
+    stage("HTTPS directory host selection")
     let good:[String:Any] = ["vhost":"cache.steamcontent.com","https_support":"mandatory","allowed_app_ids":[1444480]]
     let bad:[[String:Any]] = [
         ["vhost":"cdn.example.com","https_support":"mandatory"],
@@ -146,6 +155,7 @@ struct DirectoryReply:SteamContentHTTPTransport {
     let data=try JSONSerialization.data(withJSONObject:["response":["servers":bad+[good,good]]])
     let directory=SteamContentDirectory(http:DirectoryReply(body:data));let hosts=try await directory.servers(cell:42)
     check(hosts.map(\.name)==["cache.steamcontent.com","steampipe.akamaized.net"],"HTTPS whitelist, proxy, app restriction, dedup and Valve-only fallback")
+    stage("actual bounded HTTP stream")
     let configuration=URLSessionConfiguration.ephemeral;configuration.protocolClasses=[FixtureProtocol.self]
     let http=SteamDirectoryHTTP(configuration:configuration)
     let endpoint=URL(string:"https://api.steampowered.com/IContentServerDirectoryService/GetServersForSteamPipe/v1/?cell_id=42&max_servers=20")!

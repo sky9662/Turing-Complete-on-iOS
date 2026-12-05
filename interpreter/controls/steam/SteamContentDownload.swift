@@ -4,10 +4,6 @@
 // references: pinned BCD DepotDownloader.swift and Steam content-service proto.
 import Foundation
 
-protocol SteamContentHTTPTransport: Sendable {
-    func get(_ url: URL,maximumBytes:Int) async throws -> Data
-}
-
 private final class SteamContentNoRedirect: NSObject,URLSessionTaskDelegate,@unchecked Sendable {
     func urlSession(_ session:URLSession,task:URLSessionTask,
         willPerformHTTPRedirection response:HTTPURLResponse,newRequest request:URLRequest,
