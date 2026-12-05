@@ -163,6 +163,15 @@ jobs:
       - name: Cross-compile controls and verify native events against the unchanged runtime baseline
         if: needs.select-apple.outputs.mode == 'controls'
         run: bash interpreter/controls/build_cached.sh "$RUNNER_TEMP/tci-runtime"
+      - name: Build source-only on-device Steam setup IPA
+        run: bash interpreter/bootstrap/build.sh "$RUNNER_TEMP/tci-runtime/TCIRuntimeKit.zip" "$RUNNER_TEMP/tc-phone-setup"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tc-phone-setup
+          path: |
+            ${{ runner.temp }}/tc-phone-setup/TuringComplete-Setup.ipa
+            ${{ runner.temp }}/tc-phone-setup/TuringComplete-Setup.ipa.sha256
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: tci-runtime-kit
@@ -195,6 +204,10 @@ jobs:
         with:
           name: tci-runtime-kit
           path: release
+      - uses: actions/download-artifact@v4
+        with:
+          name: tc-phone-setup
+          path: release
       - name: Publish direct unsigned diagnostic IPA
         if: needs.select-apple.outputs.mode == 'full'
         env:
@@ -205,8 +218,8 @@ jobs:
           set -euxo pipefail
           test "$GH_REPO" = sky9662/macos-on-ios-build
           (cd release && sha256sum -c tc-vixl-probe.ipa.sha256 && unzip -tq tc-vixl-probe.ipa)
-          (cd release && sha256sum -c TCIRuntimeKit.zip.sha256 && unzip -tq TCIRuntimeKit.zip)
-          gh release create "$TAG" release/tc-vixl-probe.ipa release/tc-vixl-probe.ipa.sha256 release/TCIRuntimeKit.zip release/TCIRuntimeKit.zip.sha256 --target "$GITHUB_SHA" --title "VIXL diagnostics and source runtime $TAG" --notes "Unsigned UIKit diagnostic and independently authored interpreter bridge runtime kit. Native rewritten synthetic fixture checked in CI. No game content, host JIT, credentials or signing profiles. Actual game execution remains unverified." --prerelease
+          (cd release && sha256sum -c TCIRuntimeKit.zip.sha256 && unzip -tq TCIRuntimeKit.zip && sha256sum -c TuringComplete-Setup.ipa.sha256 && unzip -tq TuringComplete-Setup.ipa)
+          gh release create "$TAG" release/tc-vixl-probe.ipa release/tc-vixl-probe.ipa.sha256 release/TCIRuntimeKit.zip release/TCIRuntimeKit.zip.sha256 release/TuringComplete-Setup.ipa release/TuringComplete-Setup.ipa.sha256 --target "$GITHUB_SHA" --title "VIXL diagnostics and source runtime $TAG" --notes "Unsigned UIKit diagnostic and independently authored interpreter bridge runtime kit. Native rewritten synthetic fixture checked in CI. No game content, host JIT, credentials or signing profiles. Actual game execution remains unverified." --prerelease
       - name: Publish source-only controls kit with immutable interpreter baseline
         if: needs.select-apple.outputs.mode == 'controls'
         env:
@@ -216,5 +229,5 @@ jobs:
         run: |
           set -euxo pipefail
           test "$GH_REPO" = sky9662/macos-on-ios-build
-          (cd release && sha256sum -c TCIRuntimeKit.zip.sha256 && unzip -tq TCIRuntimeKit.zip)
-          gh release create "$TAG" release/TCIRuntimeKit.zip release/TCIRuntimeKit.zip.sha256 --target "$GITHUB_SHA" --title "Source controls runtime $TAG" --notes "iOS ARM64 controls/events frameworks, native host event/layout/gesture tests, and complete corresponding source. Interpreter and conversion tools are byte-identical to the immutable native-ARM64-verified baseline checked in CI. Exact baseline commit, artifact URL and digest are recorded in the bundled corresponding source and baseline metadata. No new native ARM64 interpreter run is asserted. No game content, saves, credentials or signing profiles." --prerelease
+          (cd release && sha256sum -c TCIRuntimeKit.zip.sha256 && unzip -tq TCIRuntimeKit.zip && sha256sum -c TuringComplete-Setup.ipa.sha256 && unzip -tq TuringComplete-Setup.ipa)
+          gh release create "$TAG" release/TCIRuntimeKit.zip release/TCIRuntimeKit.zip.sha256 release/TuringComplete-Setup.ipa release/TuringComplete-Setup.ipa.sha256 --target "$GITHUB_SHA" --title "Source controls runtime $TAG" --notes "iOS ARM64 controls/events frameworks, native host event/layout/gesture tests, and complete corresponding source. Interpreter and conversion tools are byte-identical to the immutable native-ARM64-verified baseline checked in CI. Exact baseline commit, artifact URL and digest are recorded in the bundled corresponding source and baseline metadata. No new native ARM64 interpreter run is asserted. No game content, saves, credentials or signing profiles." --prerelease

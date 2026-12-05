@@ -41,12 +41,15 @@ for name in TCControls TCEvents; do
 done
 cp "$out/iphoneos/TCControls-source.tgz" "$out/TCIRuntimeKit/"
 python3 "$repo/interpreter/controls/verify_cached.py" "$out/verified-baseline.zip" "$out/TCIRuntimeKit"
-cat > "$out/TCIRuntimeKit/CONTROLS-BUILD.txt" <<'NOTE'
+baseline_commit=$(python3 -c 'import sys;sys.path.insert(0,sys.argv[1]);from select_build import BASELINE;print(BASELINE)' "$repo/interpreter/controls")
+cat > "$out/TCIRuntimeKit/CONTROLS-BUILD.txt" <<NOTE
 TCControls and TCEvents were compiled and their gesture/layout/event tests run on
 the current native macOS host. Their iOS binaries target ARM64, iOS 17 or later.
 TCI, HIToolboxShim, trampoline and conversion tools are byte-identical to the
-native-ARM64-verified baseline 855e2144f44b9cf5128588cef17ee547766b3593,
-CI 47370642611. This lane does not assert a new native ARM64 interpreter run.
+native-ARM64-verified baseline $baseline_commit. Exact source URL and digest:
+$kit_url
+$kit_sha
+This lane does not assert a new native ARM64 interpreter run.
 TCControls-source.tgz contains the complete corresponding checkout and recipes.
 Only public source/frameworks are in this kit; no game, saves or credentials.
 NOTE

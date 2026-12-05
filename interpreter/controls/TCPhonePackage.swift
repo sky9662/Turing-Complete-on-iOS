@@ -104,16 +104,7 @@ enum TCPhonePackage {
         var published = false
         defer { close(fd); if !published { unlinkat(root,temporary,0) } }
         let zip = TCStoredZIP(fd:fd), prefix = "Payload/TuringComplete.app/"
-        var info: [String:Any] = [:]
-        for key in ["CFBundleIdentifier","CFBundleName","CFBundleDisplayName","CFBundleVersion","CFBundleShortVersionString",
-            "CFBundleDevelopmentRegion","MinimumOSVersion","UIDeviceFamily","UILaunchScreen","UIRequiresFullScreen",
-            "UIStatusBarHidden","UIApplicationSceneManifest","UISupportedInterfaceOrientations","UISupportedInterfaceOrientations~ipad"] {
-            info[key] = Bundle.main.infoDictionary?[key]
-        }
-        guard let identifier = info["CFBundleIdentifier"] as? String, !identifier.isEmpty,
-              info["UIApplicationSceneManifest"] != nil else { throw Invalid.source }
-        info["CFBundleExecutable"] = "Turing Complete"; info["CFBundlePackageType"] = "APPL"
-        info["LSRequiresIPhoneOS"] = true; info["UIFileSharingEnabled"] = true; info["LSSupportsOpeningDocumentsInPlace"] = true
+        var info=try TCGameBundleInfo.make(Bundle.main.infoDictionary ?? [:])
         TCAppIcons.configure(&info)
         TCOrientationSupport.configure(&info)
         let plist = try PropertyListSerialization.data(fromPropertyList:info,format:.xml,options:0)

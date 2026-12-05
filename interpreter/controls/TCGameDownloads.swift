@@ -15,6 +15,7 @@ import UIKit
     @Published var choice=Choice.tested
     @Published var latest:SteamGameVersion?
     @Published var running=false
+    @Published var phase="idle"
     @Published var message="Download your purchased Mac edition from Steam, then prepare its iPhone/iPad app on this device."
     @Published var progress:SteamInstallProgress?
     @Published var exportURL:URL?
@@ -22,12 +23,13 @@ import UIKit
     var canDownload:Bool{!running && TCCloudModel.shared.account != nil && (choice == .tested || latest != nil)}
     func cancel(){task?.cancel();TCCloudModel.shared.cancelGameSession()}
     private func begin(_ work:@escaping @MainActor () async throws->Void) {
-        guard !running else{return};running=true;progress=nil
+        guard !running else{return};running=true;phase="running";progress=nil
         task=Task {
             defer{running=false;task=nil}
-            do{try await work()}
-            catch is CancellationError{message="Cancelled. Verified downloads are kept so you can retry."}
+            do{try await work();try Task.checkCancellation();phase="complete"}
+            catch is CancellationError{phase="cancelled";message="Cancelled. Verified downloads are kept so you can retry."}
             catch {
+                phase=Task.isCancelled ? "cancelled" : "failed"
                 if Task.isCancelled{message="Cancelled. Verified downloads are kept so you can retry."}
                 else {
                     switch error {
@@ -99,6 +101,7 @@ private struct TCIPAExport:UIViewControllerRepresentable {
     func updateUIViewController(_ controller:UIActivityViewController,context:Context){}
 }
 struct TCGameDownloadsView:View {
+    var setup=false
     @ObservedObject var model=TCGameDownloadsModel.shared
     @ObservedObject var account=TCCloudModel.shared
     @Environment(\.dismiss) var dismiss
@@ -131,7 +134,7 @@ struct TCGameDownloadsView:View {
                     if model.exportURL != nil{Button("Save or install IPA…"){share=true}}
                 } footer:{Text("Your installed game and saves are preserved. Downloading does not upload progress to Steam Cloud.")}
             }.navigationTitle("Download game")
-                .toolbar{ToolbarItem(placement:.confirmationAction){Button("Done"){dismiss()}}}
+                .toolbar{if !setup{ToolbarItem(placement:.confirmationAction){Button("Done"){dismiss()}}}}
         }.sheet(isPresented:$signIn){TCCloudView()}
             .sheet(isPresented:$share){if let url=model.exportURL{TCIPAExport(url:url)}}
             .onChange(of:account.account){_,value in if value != nil{signIn=false}}

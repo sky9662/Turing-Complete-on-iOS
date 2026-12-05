@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Synthetic product metadata only. No login, account, CDN or live network.
 import Foundation
+func fixtureFailure(_ message:String="",file:StaticString=#fileID,line:UInt=#line)->Never {
+    FileHandle.standardError.write(Data("Catalog fixture failure at \(file):\(line): \(message)\n".utf8));exit(1)
+}
+func fixtureRequire(_ value:Bool,_ message:String="",file:StaticString=#fileID,line:UInt=#line) {
+    if !value{fixtureFailure(message,file:file,line:line)}
+}
 let valid=#"""
 "appinfo" { "appid" "1444480" "depots" {
  "1444482" { "config" { "oslist" "macos" } "manifests" { "public" { "gid" "42" } } }
@@ -29,7 +35,7 @@ private final class FixtureProtocol: URLProtocol,@unchecked Sendable {
     override class func canonicalRequest(for request:URLRequest)->URLRequest { request }
     override func startLoading() {
         Self.lock.lock();Self.seen.append(request.url!)
-        precondition(!Self.replies.isEmpty,"Unexpected HTTP request")
+        fixtureRequire(!Self.replies.isEmpty,"Unexpected HTTP request")
         let value=Self.replies.removeFirst();Self.lock.unlock()
         if let error=value.error { client?.urlProtocol(self,didFailWithError:error);return }
         let headers=value.length.map { ["Content-Length":String($0)] } ?? [:]
@@ -52,45 +58,45 @@ private final class FixtureProtocol: URLProtocol,@unchecked Sendable {
     var onAccess:((CatalogSession)->Void)?,onProducts:((CatalogSession)->Void)?
     var requests=0
     func ensureConnected() async throws{}
-    func awaitLicenseList(timeout:TimeInterval) async throws->[UInt32]{preconditionFailure("not a library enumeration")}
+    func awaitLicenseList(timeout:TimeInterval) async throws->[UInt32]{fixtureFailure("not a library enumeration")}
     func sendAndWait(eMsg:EMsg,body:Data,responseEMsg:EMsg,timeout:TimeInterval) async throws->SteamMessageCodec.IncomingMessage {
-        requests+=1;precondition(eMsg == .clientPICSAccessTokenRequest && responseEMsg == .clientPICSAccessTokenResponse)
-        var d=ProtobufDecoder(body);let tag=try d.readTag();precondition(tag?.fieldNumber==2 && tag?.wireType == .varint)
-        let id=try d.readVarint(),next=try d.readTag();precondition(id==1444480 && next==nil)
+        requests+=1;fixtureRequire(eMsg == .clientPICSAccessTokenRequest && responseEMsg == .clientPICSAccessTokenResponse)
+        var d=ProtobufDecoder(body);let tag=try d.readTag();fixtureRequire(tag?.fieldNumber==2 && tag?.wireType == .varint)
+        let id=try d.readVarint(),next=try d.readTag();fixtureRequire(id==1444480 && next==nil)
         onAccess?(self);return incoming(tokenKind,accessBody,protobuf)
     }
     func sendAndWaitPICS(eMsg:EMsg,body:Data,timeout:TimeInterval) async throws->[SteamMessageCodec.IncomingMessage] {
-        requests+=1;precondition(eMsg == .clientPICSProductInfoRequest)
+        requests+=1;fixtureRequire(eMsg == .clientPICSProductInfoRequest)
         var decoder=ProtobufDecoder(body);var apps=0
         while let tag=try decoder.readTag(){
             if tag.fieldNumber==2 {
-                precondition(tag.wireType == .lengthDelimited);apps+=1
+                fixtureRequire(tag.wireType == .lengthDelimited);apps+=1
                 var sub=ProtobufDecoder(try decoder.readBytes());var fields:[UInt32:UInt64]=[:]
-                while let item=try sub.readTag(){precondition(item.wireType == .varint);fields[item.fieldNumber]=try sub.readVarint()}
-                precondition(fields==[1:1444480,2:99])
-            }else {precondition(tag.fieldNumber==3 && tag.wireType == .varint);let value=try decoder.readVarint();precondition(value==0)}
+                while let item=try sub.readTag(){fixtureRequire(item.wireType == .varint);fields[item.fieldNumber]=try sub.readVarint()}
+                fixtureRequire(fields==[1:1444480,2:99])
+            }else {fixtureRequire(tag.fieldNumber==3 && tag.wireType == .varint);let value=try decoder.readVarint();fixtureRequire(value==0)}
         }
-        precondition(apps==1);onProducts?(self)
+        fixtureRequire(apps==1);onProducts?(self)
         return products.map{incoming(.clientPICSProductInfoResponse,$0)}
     }
-    func callServiceMethod(method:SteamServiceMethod,body:Data,timeout:TimeInterval) async throws->Data{preconditionFailure("no services")}
-    func callServiceMethodWithResult(method:SteamServiceMethod,body:Data,timeout:TimeInterval) async throws->(eresult:Int32,body:Data){preconditionFailure("no services")}
-    func sendServiceNotification(method:SteamServiceMethod,body:Data) async throws{preconditionFailure("no notifications")}
+    func callServiceMethod(method:SteamServiceMethod,body:Data,timeout:TimeInterval) async throws->Data{fixtureFailure("no services")}
+    func callServiceMethodWithResult(method:SteamServiceMethod,body:Data,timeout:TimeInterval) async throws->(eresult:Int32,body:Data){fixtureFailure("no services")}
+    func sendServiceNotification(method:SteamServiceMethod,body:Data) async throws{fixtureFailure("no notifications")}
 }
 struct DirectoryReply:SteamContentHTTPTransport {
     let body:Data
     func get(_ url:URL,maximumBytes:Int) async throws->Data {
-        precondition(url.scheme=="https" && url.host=="api.steampowered.com" && url.user==nil && maximumBytes==256*1024)
+        fixtureRequire(url.scheme=="https" && url.host=="api.steampowered.com" && url.user==nil && maximumBytes==256*1024)
         let query=URLComponents(url:url,resolvingAgainstBaseURL:false)!.queryItems!
-        precondition(query.map(\.name)==["cell_id","max_servers"] && query.map(\.value)==["42","20"])
+        fixtureRequire(query.map(\.name)==["cell_id","max_servers"] && query.map(\.value)==["42","20"])
         return body
     }
 }
 @MainActor func exercise() async throws {
     var checks=0
-    func check(_ value:Bool,_ label:String){precondition(value,label);checks+=1}
+    func check(_ value:Bool,_ label:String){fixtureRequire(value,label);checks+=1}
     func reject(_ label:String,_ body:() async throws->Void) async {
-        do{try await body();preconditionFailure(label)}catch{checks+=1}
+        do{try await body();fixtureFailure(label)}catch{checks+=1}
     }
     check(try SteamGameCatalog.version(Data(valid.utf8))==SteamGameVersion(manifest:42,build:"7"),"modern Mac public version")
     let legacy=valid.replacingOccurrences(of:"{ \"gid\" \"42\" }",with:"\"42\"")
@@ -126,7 +132,7 @@ struct DirectoryReply:SteamContentHTTPTransport {
     for configure in configurations{let mock=CatalogSession();configure(mock);await reject("refusal/identity/change/partial reply"){_ = try await SteamGameCatalog(session:mock).current()}}
     var pending=ProtobufEncoder();pending.writeUInt32(fieldNumber:6,value:2)
     await reject("bool is not an arbitrary count"){_ = try CMsgClientPICSProductInfoResponse.deserialize(from:pending.data)}
-    var duplicate=ProtobufEncoder();duplicate.writeBool(fieldNumber:6,value:false);duplicate.writeBool(fieldNumber:6,value:true)
+    var duplicate=ProtobufEncoder();duplicate.writeTag(fieldNumber:6,wireType:.varint);duplicate.writeVarint(0);duplicate.writeBool(fieldNumber:6,value:true)
     await reject("duplicate pending framing"){_ = try CMsgClientPICSProductInfoResponse.deserialize(from:duplicate.data)}
     let cancelled=CatalogSession(),task=Task{try await SteamGameCatalog(session:cancelled).current()};task.cancel()
     await reject("cancel before network"){_ = try await task.value};check(cancelled.requests==0,"cancelled lookup sends no PICS requests")
@@ -156,7 +162,7 @@ struct DirectoryReply:SteamContentHTTPTransport {
         check(FixtureProtocol.requests().isEmpty,"invalid endpoint sends nothing")
     }
     FixtureProtocol.configure([.init(error:NSError(domain:NSURLErrorDomain,code:-1009,userInfo:[NSLocalizedDescriptionKey:"private transport detail"]))])
-    do{_ = try await http.get(endpoint,maximumBytes:32);preconditionFailure()}catch{check(!error.localizedDescription.contains("private transport detail"),"directory error hides transport payload")}
+    do{_ = try await http.get(endpoint,maximumBytes:32);fixtureFailure()}catch{check(!error.localizedDescription.contains("private transport detail"),"directory error hides transport payload")}
     print("Steam catalog: \(checks) synthetic Mac version, PICS identity/boolean framing, cancellation, VDF bounds and HTTPS directory checks PASS; no network or account used")
 }
 try await exercise()

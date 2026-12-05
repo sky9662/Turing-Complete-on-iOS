@@ -197,3 +197,9 @@ app/depot/account identity, Valve's boolean response_pending framing, cancellati
 and HTTPS directory bounds/redirect rejection without accounts or network.
 Official field reference:
 https://github.com/SteamTracking/Protobufs/blob/master/steam/steammessages_clientserver_appinfo.proto
+
+Build 167 adds the source-only UIKit setup recipe in `interpreter/bootstrap`. It
+uses the pinned public Mesa SDK and current source runtime, retains nine SDKs and
+notices, and omits all commercial files. Exported game Info always selects the
+game scene delegate and removes the signed setup-only marker. See the bootstrap
+README for its ordinary signing flow and required physical acceptance checks.

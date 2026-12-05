@@ -60,6 +60,9 @@ int main(int argc,char **argv) {
         if(argc!=2&&argc!=3)abort();
         void *library=dlopen(argv[1],RTLD_NOW|RTLD_LOCAL);if(!library){fprintf(stderr,"%s\n",dlerror());abort();}
         int (*loaderGuard)(void)=dlsym(library,"TCCloudTestLoaderGuard");check(loaderGuard&&loaderGuard()==0);
+        BOOL (*setupInfo)(NSDictionary *)=dlsym(library,"TCCloudTestSetupInfo");check(setupInfo != NULL);
+        check(setupInfo(@{@"TCBootstrapOnly":@YES}));check(!setupInfo(@{}));
+        check(!setupInfo(@{@"TCBootstrapOnly":@NO}));check(!setupInfo(@{@"TCBootstrapOnly":@"true"}));
         check(earlyPolls==0);policyCalls=0;
         ShimSceneDelegate *scene=[ShimSceneDelegate new];scene.window=[TCLaunchWindow new];scene.window.rootViewController=[NSObject new];
         if(argc==3) {

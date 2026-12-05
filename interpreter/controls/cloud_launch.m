@@ -24,6 +24,7 @@ static NSUInteger sharedChecks;
 static BOOL preMainBootstrap;
 static double gateTime, releaseTime;
 static BOOL originalReturned;
+static BOOL TCSetupInfo(NSDictionary *info) { return [info[@"TCBootstrapOnly"] isEqual:@YES]; }
 static void TCLaunchRecord(void) {
     if(![NSProcessInfo.processInfo.environment[@"TCI_LOCAL_CONTROL"] isEqualToString:@"1"])return;
     NSDictionary *record=@{@"schema":@1,@"waiting":@(waiting),@"release_requested":@(finished),
@@ -89,6 +90,7 @@ int TCCloudBootstrap(void) {
     return finished&&!waiting&&originalReturned ? 0 : 1;
 }
 #if TCI_LAUNCH_TEST
+BOOL TCCloudTestSetupInfo(NSDictionary *info) { return TCSetupInfo(info); }
 static BOOL loaderHadMain;
 __attribute__((constructor)) static void TCCheckLoaderStack(void) {
     loaderHadMain=TCGameMainOnStack();
@@ -107,6 +109,9 @@ static IMP TCReplace(Class cls,NSString *name,IMP replacement) {
 @interface TCCloudLaunchInstaller : NSObject @end
 @implementation TCCloudLaunchInstaller
 + (void)load {
+    // A source-only UIKit setup app has no game main/fiber to gate. Exported
+    // game metadata explicitly strips this signed-bundle-only setup marker.
+    if(TCSetupInfo(NSBundle.mainBundle.infoDictionary))return;
     Class cls=objc_getClass("ShimSceneDelegate");if(!cls)return;
     Method method=class_getInstanceMethod(cls,NSSelectorFromString(@"finishMacLaunch"));if(!method)return;
     waiting=YES;
