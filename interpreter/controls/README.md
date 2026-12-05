@@ -1,5 +1,18 @@
 # Local keyboard, mouse and touchpad controls
 
+Build 174 keeps the editor toolbar on one line: a fitting text-and-icon bar
+falls back to compact Add/Grid/Revert icons, retaining Layouts and Done labels,
+accessible names, and 44-point minimum buttons. The independent baseline for
+the cached core is the full native-ARM64-verified Build 173; this UI lane does
+not assert another native ARM64 core run.
+
+Opt-in `edit_pinch` and `edit_copy` test actions exercise the real installed
+model, registered pinch delegate, shared production gesture phase handler and
+duplicate action. The pinch test has begin/change/end/cancel phases; this is
+not an OS touch injection or proof of actual physical fingers. `pad_route`
+includes selected IDs, pinching/recognizer status and binding descriptions for
+independent verification. Normal play writes no such diagnostic files.
+
 Build 172 adds a bounded viewport-position adapter for the fixed tested depot
 profile only. It forwards ordinary `igBegin` (including a null open pointer),
 `igBeginPopupModal` and `igSetNextWindowPos` to the installed game's original

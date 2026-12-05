@@ -222,8 +222,16 @@ struct BCDTouchEditor: View {
     // MARK: Bar
 
     private var bar: some View {
+        ViewThatFits(in: .horizontal) {
+            editorBar(compact: false)
+            editorBar(compact: true)
+        }
+        .frame(maxWidth: max(0, screen.width - insets.leading - insets.trailing - 16))
+    }
+
+    private func editorBar(compact: Bool) -> some View {
         HStack(spacing: 6) {
-            barButton("Add", "plus") {
+            barButton("Add", "plus", compact: compact) {
                 layoutsOpen = false
                 actions.add()
             }
@@ -233,40 +241,43 @@ struct BCDTouchEditor: View {
                     layoutsOpen.toggle()
                 }
             }
-            barButton("Grid", "grid", on: state.gridSnap) { actions.setGridSnap(!state.gridSnap) }
-            barButton("Revert", "arrow.uturn.backward", enabled: state.changed) { actions.revert() }
+            barButton("Grid", "grid", on: state.gridSnap, compact: compact) { actions.setGridSnap(!state.gridSnap) }
+            barButton("Revert", "arrow.uturn.backward", enabled: state.changed, compact: compact) { actions.revert() }
             Button {
                 BCDTouchHaptic.tap()
                 actions.done()
             } label: {
                 Text("Done")
+                    .lineLimit(1).fixedSize(horizontal: true, vertical: false)
                     .font(BCDStyle.label(15)).foregroundStyle(BCDStyle.onAccent)
-                    .padding(.horizontal, 18).frame(height: 36)
+                    .padding(.horizontal, compact ? 12 : 18).frame(minWidth: 44, minHeight: 44)
                     .background(Capsule().fill(BCDStyle.glow))
             }
             .buttonStyle(BCDTouchPressStyle())
             .accessibilityLabel("Done editing")
         }
+        .fixedSize(horizontal: true, vertical: false)
         .padding(4)
         .background(Capsule().fill(BCDStyle.surface.opacity(0.97)))
         .overlay(Capsule().stroke(BCDStyle.stroke, lineWidth: 1))
     }
 
-    private func barButton(_ title: String, _ symbol: String, on: Bool = false, enabled: Bool = true,
+    private func barButton(_ title: String, _ symbol: String, on: Bool = false, enabled: Bool = true, compact: Bool = false,
                            action: @escaping () -> Void) -> some View {
         Button { BCDTouchHaptic.tap(); action() } label: {
             HStack(spacing: 5) {
                 Image(systemName: symbol).font(.system(size: 13, weight: .bold))
-                Text(title).font(BCDStyle.label(14))
+                if !compact { Text(title).font(BCDStyle.label(14)).lineLimit(1).fixedSize(horizontal: true, vertical: false) }
             }
             .foregroundStyle(enabled ? (on ? Color.white : BCDStyle.text) : BCDStyle.textSoft.opacity(0.5))
-            .padding(.horizontal, 12).frame(height: 36)
+            .padding(.horizontal, compact ? 8 : 12).frame(minWidth: 44, minHeight: 44)
             .background(Capsule().fill(on ? BCDStyle.surfaceRaised : Color.clear))
             .overlay(Capsule().stroke(on ? BCDStyle.lavender.opacity(0.6) : Color.clear, lineWidth: 1))
             .contentShape(Capsule())
         }
         .buttonStyle(BCDTouchPressStyle())
         .disabled(!enabled)
+        .accessibilityLabel(title)
     }
 
     // MARK: Layouts panel

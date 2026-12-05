@@ -257,9 +257,12 @@ private final class TCTouchpadView: UIView {
         return true
     }
     @objc private func editorPinch(_ gesture: UIPinchGestureRecognizer) {
-        switch gesture.state {
+        handleEditorPinch(gesture.state, scale: Double(gesture.scale))
+    }
+    func handleEditorPinch(_ state: UIGestureRecognizer.State, scale: Double) {
+        switch state {
         case .began: model.beginPinch()
-        case .changed: model.magnify(Double(gesture.scale))
+        case .changed: model.magnify(scale)
         case .ended: model.endPinch()
         case .cancelled,.failed: model.endPinch(cancelled:true)
         default: break
@@ -377,6 +380,20 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
                 TCOrientationSupport.request(scene,mode:Int((x*2).rounded()))
             } else { TCWindowGeometryWriteStatus() }
         case 46: TCImGuiWriteStatus()
+        case 47:
+            guard model.editing,
+                  let pinch = view.gestureRecognizers?.first(where: { $0 is UIPinchGestureRecognizer }) as? UIPinchGestureRecognizer,
+                  pinch.delegate === view else { return 0 }
+            let phase = Int((x*3).rounded())
+            if phase == 0 {
+                guard view.gestureRecognizerShouldBegin(pinch) else { return 0 }
+                view.handleEditorPinch(.began,scale:1)
+            } else if phase == 1 { view.handleEditorPinch(.changed,scale:0.25+2.75*y) }
+            else if phase == 2 { view.handleEditorPinch(.ended,scale:1) }
+            else { view.handleEditorPinch(.cancelled,scale:1) }
+        case 48:
+            guard model.editing, model.canDuplicate(model.selectedIDs) else { return 0 }
+            model.duplicate(model.selectedIDs)
         case 28: model.setFullScreenTrackpad(y >= 0.5)
         case 29:
             guard !TCCloudModel.shared.busy else { return 0 }
@@ -399,7 +416,12 @@ public func TCTouchControlsTestAction(_ action: Int32, _ x: Double, _ y: Double)
                 "toolbar_visible": model.toolbarVisible,
                 "pointer_speed":model.sensitivity,"pointer_acceleration":model.acceleration,"trackpad_acceleration":gains,
                 "editor_grid": model.gridSnap, "editor_selected": model.selectedIDs.count,
-                "editor_items": model.items.map { ["id": $0.id.uuidString, "x": $0.x, "y": $0.y, "scale": $0.scale, "locked": $0.locked] as [String: Any] },
+                "editor_pinching": model.pinching,
+                "editor_selected_ids": model.selectedIDs.map { $0.uuidString }.sorted(),
+                "editor_pinch_registered": view.gestureRecognizers?.contains(where: { $0 is UIPinchGestureRecognizer }) ?? false,
+                "editor_pinch_delegate_matches": view.gestureRecognizers?.contains(where: { $0 is UIPinchGestureRecognizer && $0.delegate === view }) ?? false,
+                "editor_items": model.items.map { ["id": $0.id.uuidString, "x": $0.x, "y": $0.y, "scale": $0.scale, "locked": $0.locked,
+                    "action": String(describing:$0.action)] as [String: Any] },
                 "three_finger_tap_registered": view.superview?.gestureRecognizers?.contains(where: {
                     guard let tap = $0 as? UITapGestureRecognizer else { return false }
                     return tap.numberOfTouchesRequired == 3 && tap.numberOfTapsRequired == 1
