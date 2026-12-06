@@ -1,54 +1,32 @@
-# macOS-on-iOS compatibility builds
+# Turing Complete on iOS / iPadOS
 
-Public, source-only build project for independently authored ARM64 iOS compatibility probes and local conversion tools. This is not a distribution of Turing Complete or any other commercial game. Public IPAs contain diagnostic applications only; signing and device pairing take place locally. The interpreter bridge has passed a rewritten native fixture. Authorized local device testing has passed small NOT, AND, OR and NOR circuits and level transitions; larger workloads, audio and full compatibility remain unverified. No host JIT is used.
+讓自己擁有的 **Turing Complete** 在 iPhone、iPad 上執行的非官方實驗性移植，**不需要啟用 JIT**。
 
-## CI
+## 如何執行？
 
-GitHub-hosted standard `xcode-27`, `windows-latest`, and `ubuntu-latest` runners. Workflows run on main changes or manual dispatch; public diagnostic releases use the repository's built-in GitHub token. No personal access token, game asset, device pairing record, profile, or signing identity is needed or permitted. No private repository checkout or private history is included.
+以 ARM64 macOS 版遊戲為基礎，透過 macOS 相容層提供系統介面，並使用 Mesa／Metal 顯示畫面。電路運算產生的 ARM64 指令由 **VIXL 直譯器**處理，因此不需要 JIT。另提供可編輯的虛擬鍵盤／滑鼠按鈕、觸控板及 Steam Cloud 存檔同步。
 
-## Third-party components
+## 如何取得遊戲？
 
-- [macos-on-ios-public](https://github.com/zorrobyte/macos-on-ios-public/tree/c2562a333d4de4c08da4ceb4a4f1485bddb84e04), pinned MIT-licensed upstream. Its copyright and license are retained in `licenses/Upstream-MIT.txt` and packaged with the relevant diagnostics.
-- [StikJIT 2.0.1](https://github.com/StikDebug/StikJIT/tree/2.0.1), MPL-2.0; the unchanged upstream framework is downloaded with a pinned SHA-256. Corresponding source is available at that tag; license in `licenses/StikJIT-MPL-2.0.txt` and the diagnostic IPA.
+本專案的公開下載**不包含遊戲檔案**，需要使用自己已購買 Turing Complete 的 Steam 帳號。
 
-No blanket license is asserted for the new project code; the third-party licenses continue to apply to their respective components. The keyboard/mouse overlay in `interpreter/controls` incorporates pinned BCD touch-control source under GPL-3.0-only and its additional terms, with matching source and notices. Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games). Commercial game content is never distributed here.
+1. 從 [Releases](https://github.com/sky9662/macos-on-ios-build/releases) 下載並安裝小容量的 `TuringComplete-Setup.ipa`。
+2. 在 App 內輸入自己的 Steam 帳號、密碼，依提示完成 Steam Guard 驗證，再從 Steam 下載遊戲。
+3. App 在裝置內轉換遊戲並產出 IPA，再用自己的手機簽署工具安裝。
 
-## Releases
+提供已測試版本 **2.1.334** 與最新版選項；最新版不保證相容。包含遊戲的 IPA 是使用者自行下載、在本機產生的檔案，不會隨本專案公開發布。
 
-Download the direct diagnostic IPA from Releases, then use your own valid signing configuration. This project does not distribute a playable game.
+## Steam 帳號與隱私
 
-### Diagnostic app identity
+**Steam 登入資料只在你的裝置與 Steam 官方服務之間傳輸，不經本專案或其他第三方登入代理伺服器。** 密碼不會儲存或寫入紀錄；保留登入所需的權杖存於本機 iOS Keychain。遊戲由 Steam 授權的內容伺服器下載，轉換也在裝置內完成。
 
-TC Mesa uses the stable application bundle identifier `com.sky9662.tcmesadiagnostics`, already registered by existing Mesa testers. Do not change it between releases. The final IPA identifier is checked during CI. The VIXL device probe also reuses `com.sky9662.tcmesadiagnostics` as an alternate diagnostic build, not a separately installed app. Sign with the same team and identifier. The earlier TC Diagnostics app has a separate identifier; framework identifiers remain unchanged.
+## 目前狀態
 
-### Local packaging preflight
+已在 iPhone 實機驗證手機端轉換、遊戲啟動、兩個 Odd 關卡通關及關卡切換。仍為實驗版本：完整的新安裝流程、部分裝置的畫面方向、更多關卡、大型電路與跨裝置同步仍需測試，尚不保證所有裝置／版本完整相容。
 
-Use separate, new IPA and audit report paths outside both input trees. Existing reports are preserved, including after a failed preflight. The source-only fixture tests cover path collisions. Round 53 device rendering passed; game-specific imports and JIT remain unverified.
+## 原始碼與致謝
 
-### Import audit coverage and JIT gate
+[安裝流程](interpreter/bootstrap/README.md) · [執行核心](interpreter/runtime/README.md) · [操作設定](interpreter/controls/README.md) · [Steam 整合](interpreter/controls/steam/README.md)
 
-The local converter checks traditional nlist imports and uncompressed dyld chained import tables (formats 1, 2, 3). Unsupported or malformed chained tables fail closed. This is static analysis, not validation of every chain pointer, dynamic symbol lookup, Steam initialization or runtime execution. A catalog entry cannot authorize the unavailable macOS pthread_jit_write_protect_np API; packaging remains blocked when this import is present. Apple's callback-based JIT requires source-level integration and applicable authorization; the existing independent allocator probe is compile-only. No replacement stub, game binary patch or security bypass is provided.
-
-Format reference: https://github.com/apple-oss-distributions/dyld/blob/main/include/mach-o/fixup-chains.h
-
-### Refreshing the Mesa runtime kit
-
-The dedicated Mesa runtime kit workflow reuses the exact SHA-256 verified archive from run 45829046013 (artifact 15121266496) instead of rebuilding Mesa. It refreshes the local Python tools, runs the synthetic ARM64 packaging fixture with the Mesa frameworks, and publishes a versioned ZIP and checksum to Releases. This is a public download, not an installable game. It does not modify the registered diagnostic bundle identifier. If the pinned artifact expires, a new validated runtime build must be pinned explicitly; no unverified fallback is used.
-
-### JIT integration status
-
-See [JIT source integration boundary](jit/SOURCE-INTEGRATION.md) for the original native-JIT API investigation, and [interpreter runtime](interpreter/runtime/README.md) for the experimental non-JIT local-copy bridge. Static audit success is not game execution.
-
-### Build 4 device validation
-
-The user-reported 2026-12-01 diagnostic journal confirms all eight Build 4
-stages passed, including 80 workload cases and three checked timing samples.
-Mean time was 0.044888 s per 262,144 synthetic cell updates, approximately
-5.84 million updates/s. See [Build 4 device results](docs/BUILD4-DEVICE-RESULTS.md)
-for measurements and scope. Game integration remains unresolved.
-
-### Experimental interpreter runtime
-
-[Runtime integration status](docs/INTERPRETER-RUNTIME.md) records the source-only
-framework build and rewritten ARM64 native fixture validation. The actual game
-copy and its test IPA remain local and require valid signing and device testing.
+Includes work from BCD by thebcd69 (https://github.com/thebcd69/bcd-games).
+觸控操作與 Steam 整合包含 BCD／Madeira 的開源成果，並使用 [macos-on-ios-public](https://github.com/zorrobyte/macos-on-ios-public)、Mesa 與 VIXL。各元件沿用其原授權與聲明；請參閱 [licenses](licenses/)、[控制元件授權](interpreter/controls/LICENSE-BCD.md) 與 [Steam 授權說明](interpreter/controls/steam/README.md)。
