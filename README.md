@@ -1,6 +1,6 @@
-# Turing Complete on iOS / iPadOS
+# Turing Complete on iOS
 
-An experimental, unofficial way to play your own **Turing Complete** on iPhone and iPad. **No JIT required.**
+**Turing Complete** is a game on Steam. This experimental, unofficial project lets you sign in with your own Steam account, download your purchased copy directly from Steam, and play it on iPhone or iPad. **The app requires sideloading on iOS/iPadOS, supports Steam Cloud saves, and does not require JIT.**
 
 ## How it works
 
