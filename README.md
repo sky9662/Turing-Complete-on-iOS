@@ -22,7 +22,7 @@ Choose the tested **2.1.334** version or the latest version; compatibility with 
 
 ## Status
 
-On-device conversion, game startup, both Odd levels and level transitions have passed iPhone testing. Fresh-account sign-in, the complete phone-only installation handoff, Cloud uploads/conflicts, device orientation and broader game compatibility still need full verification. This is an experimental project, not a guarantee of complete compatibility.
+On-device conversion, game startup, both Odd levels, level transitions, background resume and a controlled automatic Cloud upload/restore have passed iPhone testing. Fresh-account sign-in, the complete phone-only installation handoff, cross-device Cloud conflicts, device-specific orientation and broader game compatibility still need verification. This is an experimental project, not a guarantee of complete compatibility.
 
 ## Source and credits
 
