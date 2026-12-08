@@ -50,7 +50,7 @@ import Foundation
         self.url = url
         items = Self.defaults()
         baseline = items
-        layouts.activeID = "builtin.turing"
+        layouts.activeID = TCBuiltInLayouts.primary
         if FileManager.default.fileExists(atPath: url.path) {
             do {
                 let doc = try TCLayoutStore.read(url)
@@ -84,17 +84,7 @@ import Foundation
     }
 
     static func defaults() -> [BCDTouchItem] {
-        func key(_ action: BCDTouchAction, _ x: Double, _ y: Double, _ scale: Double = 0.8) -> BCDTouchItem {
-            BCDTouchItem(id: UUID(), x: x, y: y, scale: scale, action: action)
-        }
-        return [
-            key(.key(0x1B), 0.045, 0.10), key(.key(0x09), 0.045, 0.22),
-            key(.key(0x10), 0.045, 0.65), key(.key(0x11), 0.045, 0.78),
-            key(.key(0x12), 0.12, 0.78), key(.key(0x20), 0.22, 0.88),
-            key(.key(0x0D), 0.93, 0.27), key(.key(0x75), 0.93, 0.40),
-            key(.mouseLeft, 0.91, 0.72, 1.2), key(.mouseRight, 0.82, 0.87, 1.1),
-            key(.keyboard, 0.93, 0.11), key(.keyStick(.wasd), 0.12, 0.48, 1.2)
-        ]
+        TCBuiltInLayouts.items(TCBuiltInLayouts.primary)!
     }
     var editorState: BCDTouchEditorState {
         BCDTouchEditorState(items: items, selected: selected, selectedIDs: selectedIDs, layoutScale: layoutScale,
@@ -249,7 +239,7 @@ import Foundation
         pinchScales = [:]; pinching = false; editorGestureGeneration += 1
     }
     func chooseLayout(_ id: String, keepCurrentFirst: Bool) {
-        let next = id == "builtin.turing" ? Self.defaults() : profiles.first { $0.id == id }?.items
+        let next = TCBuiltInLayouts.items(id) ?? profiles.first { $0.id == id }?.items
         guard let next else { return }
         if keepCurrentFirst {
             guard !layouts.readOnly, profiles.count < 32 else {
@@ -281,12 +271,13 @@ import Foundation
         profiles[index].name = trimmed; refreshLayouts(); persist()
     }
     func refreshLayouts() {
-        layouts.entries = [.init(id: "builtin.turing", name: "Turing Complete", builtIn: true)] +
+        layouts.entries = [.init(id: TCBuiltInLayouts.primary, name: "Default 1 · Landscape", builtIn: true),
+            .init(id: TCBuiltInLayouts.legacy, name: "Default 2 · Original", builtIn: true)] +
             profiles.map { .init(id: $0.id, name: $0.name, builtIn: false) }
         var count = 1
         while profiles.contains(where: { $0.name == "Custom Layout \(count)" }) { count += 1 }
         layouts.nextName = "Custom Layout \(count)"
-        let reference = layouts.activeID == "builtin.turing" ? Self.defaults() : profiles.first { $0.id == layouts.activeID }?.items
+        let reference = TCBuiltInLayouts.items(layouts.activeID ?? "") ?? profiles.first { $0.id == layouts.activeID }?.items
         // Built-in UUIDs are fresh; compare their meaningful fields.
         func comparable(_ a: [BCDTouchItem]) -> [BCDTouchItem] {
             a.enumerated().map { n, item in var value = item; value.id = UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", n))!; return value }

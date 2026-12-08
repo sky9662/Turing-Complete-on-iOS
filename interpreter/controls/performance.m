@@ -26,7 +26,10 @@ static BOOL cooperativeFrames = YES;
 extern void TCRefreshGameGeometry(void);
 static void serviceUIKit(double seconds) {
 #if TARGET_OS_IPHONE
-    if(cooperativeFrames && UIApplication.sharedApplication.applicationState == UIApplicationStateActive)
+    // Inactive/background transitions still need their UIKit callbacks to be
+    // serviced. Gating this pump on Active can prevent its own resume event.
+    // The pinned presenter independently refuses background GPU presentation.
+    if(cooperativeFrames)
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, seconds, false);
 #else
     (void)seconds;
@@ -69,6 +72,9 @@ static void measuredFlush(id object,SEL selector) {
     serviceUIKit(0);pumpingFrame=NO;
 }
 static id measuredPoll(id object,SEL selector,unsigned long long mask,id date,id mode,BOOL dequeue) {
+    // Also service lifecycle work when queued game input makes the original
+    // poll return immediately without running UIKit's loop.
+    if(!pumpingFrame){pumpingFrame=YES;serviceUIKit(0);pumpingFrame=NO;}
     NSEvent *event=previousPoll(object,selector,mask,date,mode,dequeue);
     TCRefreshGameGeometry();
     if(measuring&&dequeue&&event&&NSThread.isMainThread){

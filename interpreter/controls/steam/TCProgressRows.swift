@@ -26,4 +26,10 @@ enum TCProgressRows {
         guard let a=records(first), let b=records(second) else { return false }
         return a==b
     }
+    static func canonical(_ data:Data) -> Data {
+        guard let rows=records(data) else { return data }
+        var result=Data()
+        for key in rows.keys.sorted() { result.append(rows[key]!);result.append(10) }
+        return result
+    }
 }

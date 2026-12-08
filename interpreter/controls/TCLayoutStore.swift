@@ -33,9 +33,9 @@ enum TCLayoutStore {
             guard acceleration.isFinite, (0...1).contains(acceleration) else { throw Invalid.bounds }
         }
         guard Set(doc.profiles.map(\.id)).count == doc.profiles.count else { throw Invalid.duplicate }
-        guard doc.activeID == "builtin.turing" || doc.activeID == "" || doc.profiles.contains(where: { $0.id == doc.activeID }) else { throw Invalid.bounds }
+        guard TCBuiltInLayouts.contains(doc.activeID) || doc.activeID == "" || doc.profiles.contains(where: { $0.id == doc.activeID }) else { throw Invalid.bounds }
         for profile in doc.profiles {
-            guard !profile.id.isEmpty, profile.id != "builtin.turing", profile.name.count <= 80 else { throw Invalid.bounds }
+            guard !profile.id.isEmpty, !TCBuiltInLayouts.contains(profile.id), profile.name.count <= 80 else { throw Invalid.bounds }
         }
         for items in [doc.items] + doc.profiles.map(\.items) {
             guard items.count <= 64 else { throw Invalid.bounds }

@@ -92,7 +92,19 @@ names map only to this app's own Turing Complete save folder. Multiple cloud
 roots require a choice; unknown active save roots are held rather than guessed.
 An entirely empty cloud and empty local progress require no transfer. Initial
 upload of existing local progress without a verified remote save root is held.
-There is no deletion propagation or automatic background upload in this version.
+Deletion propagation is not supported. Build 176 adds automatic synchronization
+using a receipt of the last verified local/remote checkpoint. Only local changes
+upload; only cloud changes download before game startup. Changes on both sides,
+deletions, unknown receipts or save roots still require review. An explicitly
+kept one-sided file no longer causes the same question at every launch.
+
+With Automatic save sync enabled, local changes are checked every 30 seconds
+during active play and when entering the background. A normal UIKit background
+task requests time to finish; an expiration cancels transfer and preserves a
+retry marker. Return or next launch compares again before retrying. Force quit,
+network loss and iOS suspension cannot guarantee a final upload. Live cloud
+downloads never replace the running game's cached saves. Offline history tests
+are separate from real account/upload and lifecycle verification.
 
 For recognized levels.txt records, row order and CRLF alone do not represent
 a progress conflict. A differing cloud file is downloaded through the same

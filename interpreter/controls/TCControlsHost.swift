@@ -249,6 +249,11 @@ private final class TCTouchpadView: UIView {
         }
         return !model.editing && !model.menu && !model.help && !model.cloud && !keyboardField.isFirstResponder
     }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        // An editor-only recognizer must not delay play-mode key touches while
+        // an unrelated finger remains on either trackpad surface.
+        !(gestureRecognizer is UIPinchGestureRecognizer) || model.editing
+    }
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         // A one-finger SwiftUI drag may have begun before the second finger
         // arrives. Let pinch recognize too; model.pinching then suppresses the

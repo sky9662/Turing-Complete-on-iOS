@@ -1,5 +1,21 @@
 # Local keyboard, mouse and touchpad controls
 
+Build 176 adds the user's landscape arrangement as Default 1; the previous
+`builtin.turing` arrangement remains Default 2 with its stable ID. Existing
+documents and in-progress controls are never replaced by preset updates.
+Virtual keys observe their own UIKit touch stream without waiting for ancestor
+gesture arbitration, so a mouse/key edge can arrive while a trackpad finger
+remains down. The editor-only pinch rejects play-mode touches.
+
+The cooperative frame/event pump also services UIKit during inactive states
+and when queued input makes the shim poll return immediately. The presenter
+keeps its independent background-GPU guard. Actual same-process background /
+foreground regression is required; compilation is not proof of resume.
+
+Steam Cloud now uses verified checkpoint history for automatic direction and
+bounded background/periodic upload attempts. See steam/README.md for conflict,
+retry and iOS force-quit limits. No arbitrary remote deletion is introduced.
+
 Build 175 adds the opt-in `render_status` observation for investigating device
 display changes. It reads the already loaded signed AppKitShim/MesaCore SDKs:
 logical host/root/shim rectangles, host and shim scales, Mesa/Metal drawable

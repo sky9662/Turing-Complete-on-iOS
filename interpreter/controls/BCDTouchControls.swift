@@ -634,6 +634,31 @@ struct BCDTouchKeySurface: UIViewRepresentable {
     static func dismantleUIView(_ view: BCDTouchKeyView, coordinator: ()) { view.finish() }
 }
 
+// Observe the control's actual UIKit touch stream before ancestor SwiftUI
+// gesture arbitration can defer UIView delivery until another finger lifts.
+// This recognizer never wins, cancels or prevents the independent trackpad.
+private final class TCImmediateKeyTouches: UIGestureRecognizer {
+    weak var key: BCDTouchKeyView?
+    private var live = Set<ObjectIdentifier>()
+    override func canPrevent(_ other: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by other: UIGestureRecognizer) -> Bool { false }
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        live.formUnion(touches.map(ObjectIdentifier.init)); key?.beginTouches(touches)
+    }
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) { key?.moveTouches(touches) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { end(touches) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { end(touches) }
+    private func end(_ touches: Set<UITouch>) {
+        key?.endTouches(touches); live.subtract(touches.map(ObjectIdentifier.init))
+        if live.isEmpty { state = .failed }
+    }
+    override func reset() {
+        super.reset()
+        if !live.isEmpty { key?.finish() }
+        live.removeAll()
+    }
+}
+
 final class BCDTouchKeyView: UIView {
     private var press: BCDTouchPress?
     private weak var input: BCDTouchInput?
@@ -646,7 +671,12 @@ final class BCDTouchKeyView: UIView {
     init() {
         super.init(frame: .zero)
         isMultipleTouchEnabled = true
+        isExclusiveTouch = false
         backgroundColor = .clear
+        let immediate = TCImmediateKeyTouches(target:nil,action:nil)
+        immediate.key = self; immediate.delaysTouchesBegan = false
+        immediate.delaysTouchesEnded = false; immediate.cancelsTouchesInView = false
+        addGestureRecognizer(immediate)
         NotificationCenter.default.addObserver(self, selector: #selector(interrupted),
                                                name: UIApplication.willResignActiveNotification, object: nil)
     }
@@ -680,7 +710,14 @@ final class BCDTouchKeyView: UIView {
         return (dx * dx + dy * dy).squareRoot() <= diameter / 2
     }
 
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+    // The passive recognizer owns delivery. Consume the later responder stream
+    // so a virtual key cannot also bubble up as a direct game mouse touch.
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {}
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {}
+
+    fileprivate func beginTouches(_ touches: Set<UITouch>) {
         guard UIApplication.shared.applicationState == .active else { interrupted(); return }
         guard finger == nil, let touch = touches.first else { return }
         finger = ObjectIdentifier(touch)
@@ -688,17 +725,14 @@ final class BCDTouchKeyView: UIView {
         press?.begin()
     }
 
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+    fileprivate func moveTouches(_ touches: Set<UITouch>) {
         guard UIApplication.shared.applicationState == .active else { interrupted(); return }
         guard let finger, let touch = touches.first(where: { ObjectIdentifier($0) == finger }) else { return }
         let p = touch.location(in: self)
         press?.move(dx: Double(p.x - start.x), dy: Double(p.y - start.y))
     }
 
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { lift(touches) }
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { lift(touches) }
-
-    private func lift(_ touches: Set<UITouch>) {
+    fileprivate func endTouches(_ touches: Set<UITouch>) {
         guard let finger, touches.contains(where: { ObjectIdentifier($0) == finger }) else { return }
         self.finger = nil
         press?.lift()   // build 666: a holding control stays down (BCDTouchPress.lift); every other one lets go, as before
