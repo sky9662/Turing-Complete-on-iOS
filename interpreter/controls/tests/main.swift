@@ -314,12 +314,12 @@ accelerationDocument.acceleration=0.7
 let savedAcceleration=try JSONDecoder().decode(TCLayoutDocument.self,from:JSONEncoder().encode(accelerationDocument))
 check(savedAcceleration.acceleration == 0.7,"acceleration round trips independently of saved layout profiles")
 let primary=TCBuiltInLayouts.items(TCBuiltInLayouts.primary)!
-let original=TCBuiltInLayouts.items(TCBuiltInLayouts.legacy)!
-check(primary.count == 11 && original.count == 12,"new landscape preset and original are both retained")
+let originalPreset=TCBuiltInLayouts.items(TCBuiltInLayouts.legacy)!
+check(primary.count == 11 && originalPreset.count == 12,"new landscape preset and original are both retained")
 check(primary.filter { $0.action == .mouseLeft }.count == 2 && primary.filter { $0.action == .mouseRight }.count == 2,"landscape preset has mouse buttons on both sides")
 check(primary.contains { $0.action == .key(0x11) && $0.x < 0.1 } && primary.contains { $0.action == .keyStick(.wasd) && $0.y > 0.85 },"user's Ctrl and lower WASD positions")
 try TCLayoutStore.validate(TCLayoutDocument(items:primary,activeID:TCBuiltInLayouts.primary))
-try TCLayoutStore.validate(TCLayoutDocument(items:original,activeID:TCBuiltInLayouts.legacy))
+try TCLayoutStore.validate(TCLayoutDocument(items:originalPreset,activeID:TCBuiltInLayouts.legacy))
 check(TCBuiltInLayouts.items("unknown") == nil,"unknown built-in is not silently substituted")
 var sharedEvents:[String]=[]
 let simultaneousPad=TCTouchpadLogic { event in sharedEvents.append("pad") }

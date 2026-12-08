@@ -75,6 +75,12 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
     private var lifecycleObservers: [NSObjectProtocol] = []
     private static var checkpointURL: URL { store.appendingPathComponent("verified-checkpoint.json") }
     private static var retryURL: URL { store.appendingPathComponent("upload-retry") }
+    private static var uploadsAllowed: Bool {
+        let env=ProcessInfo.processInfo.environment
+        // Local-control tests remain read-only toward Steam unless explicitly
+        // enabled. Normal user launches do not set either diagnostic variable.
+        return env["TCI_LOCAL_CONTROL"] != "1" || env["TCI_CLOUD_ALLOW_UPLOAD"] == "1"
+    }
 
     private func checkpointPairs(_ records: [TCCloudRow]) -> [String:TCCloudCheckpoint.Pair] {
         Dictionary(uniqueKeysWithValues:records.map { row in
@@ -123,7 +129,7 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
         }
     }
     private func syncAfterLeaving() {
-        guard autoSync,startupCompleted,!startupOffline,!startupBlocked,account != nil,!busy,!pending else { return }
+        guard Self.uploadsAllowed,autoSync,startupCompleted,!startupOffline,!startupBlocked,account != nil,!busy,!pending else { return }
         do {
             guard let receipt=try TCCloudCheckpoint.read(Self.checkpointURL),receipt.account == account?.lowercased() else { return }
             let local=try TCCloudStore.capture(Self.game)
@@ -457,7 +463,7 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
             "selected_root": selectedRoot, "cloud_files": files,
             "different_files": rows.filter { !$0.same }.count,
             "startup_blocked":startupBlocked,"startup_completed":startupCompleted,"startup_offline":startupOffline,
-            "launch_direction":launchDirection.rawValue]
+            "launch_direction":launchDirection.rawValue,"uploads_permitted":Self.uploadsAllowed]
         guard let raw = try? JSONSerialization.data(withJSONObject: status, options: [.sortedKeys]), raw.count <= 8 * 1024 * 1024 else { return }
         let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
         try? raw.write(to: URL(fileURLWithPath: home).appendingPathComponent("Documents/TCCloud-status.json"), options: .atomic)
@@ -571,6 +577,9 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
     }
     func cancelContentProbe() { contentProbeTask?.cancel() }
     func upload() {
+        guard Self.uploadsAllowed else {
+            needsReview=true;message="Cloud uploads are disabled in this local regression session. Production launches can sync normally.";return
+        }
         guard !busy, (!pending || startupBlocked), let previous = audited else { return }
         busy = true; message = "Backing up both copies before upload…"
         syncWork=Task {
