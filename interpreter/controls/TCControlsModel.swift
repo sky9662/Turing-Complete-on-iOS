@@ -17,6 +17,8 @@ import Foundation
     @Published var acceleration = 0.0
     @Published var trackpad = true
     @Published var fullScreenTrackpad = false
+    @Published private(set) var virtualButtonsHeld = false
+    private var virtualMouseHolds = 0
     @Published var toolbarVisible = false
     @Published var gridSnap = false
     @Published var alignmentX: CGFloat?
@@ -98,6 +100,12 @@ import Foundation
         switch event {
         case .key(let key, let down): TCControlKey(key, down ? 1 : 0)
         case .mouse(let flags):
+            if flags & (BCDTouchEvent.leftDown|BCDTouchEvent.rightDown|BCDTouchEvent.middleDown) != 0 { virtualMouseHolds += 1 }
+            if flags & (BCDTouchEvent.leftUp|BCDTouchEvent.rightUp|BCDTouchEvent.middleUp) != 0 { virtualMouseHolds=max(0,virtualMouseHolds-1) }
+            virtualButtonsHeld=virtualMouseHolds>0
+            // Release any trackpad-generated hold before posting this key's
+            // own edge, otherwise reference counting defers its up until lift.
+            NotificationCenter.default.post(name:TCVirtualMouseButtonsChanged,object:nil,userInfo:["held":virtualButtonsHeld])
             if flags & 2 != 0 { TCControlMouse(0, 1) }
             if flags & 4 != 0 { TCControlMouse(0, 0) }
             if flags & 8 != 0 { TCControlMouse(1, 1) }

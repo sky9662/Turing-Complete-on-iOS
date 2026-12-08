@@ -69,6 +69,8 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
     private var gameSessionID: UUID?
     private var audited: SteamCloudListing?
     private var syncWork: Task<Void,Never>?
+    private var cloudSyncRunning = false
+    private var lastVerifiedUpload = ""
     private var backgroundTask = UIBackgroundTaskIdentifier.invalid
     private var lifecycleInstalled = false
     private var checkpointTimer: Timer?
@@ -104,6 +106,16 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
     private func finishBackgroundTime() {
         if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask);backgroundTask = .invalid }
     }
+    private func requestBackgroundTime() {
+        guard UIApplication.shared.applicationState != .active,backgroundTask == .invalid else { return }
+        backgroundTask=UIApplication.shared.beginBackgroundTask(withName:"Steam Cloud save sync") { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.syncWork?.cancel();self.finishBackgroundTime()
+                await self.session.disconnectGracefully()
+            }
+        }
+    }
     private func installLifecycleSync() {
         guard !lifecycleInstalled else { return };lifecycleInstalled=true
         let center=NotificationCenter.default
@@ -116,7 +128,7 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
             Task { @MainActor in
                 try? await Task.sleep(nanoseconds:600_000_000)
                 guard let self,FileManager.default.fileExists(atPath:Self.retryURL.path) else { return }
-                self.syncAfterLeaving()
+                self.syncAfterLeaving(retryReview:true)
             }
         })
         // Save checkpoints during play as well: iOS cannot promise execution
@@ -128,8 +140,12 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
             }
         }
     }
-    private func syncAfterLeaving() {
-        guard Self.uploadsAllowed,autoSync,startupCompleted,!startupOffline,!startupBlocked,account != nil,!busy,!pending else { return }
+    private func syncAfterLeaving(retryReview:Bool=false) {
+        guard Self.uploadsAllowed,autoSync,startupCompleted,!startupOffline,!startupBlocked,account != nil,!pending,(!needsReview || retryReview) else { return }
+        if busy {
+            if cloudSyncRunning { requestBackgroundTime() }
+            return
+        }
         do {
             guard let receipt=try TCCloudCheckpoint.read(Self.checkpointURL),receipt.account == account?.lowercased() else { return }
             let local=try TCCloudStore.capture(Self.game)
@@ -140,15 +156,7 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
             guard now != before else { return }
             try FileManager.default.createDirectory(at:Self.store,withIntermediateDirectories:true)
             try Data("pending\n".utf8).write(to:Self.retryURL,options:.atomic)
-            if UIApplication.shared.applicationState != .active,backgroundTask == .invalid {
-                backgroundTask=UIApplication.shared.beginBackgroundTask(withName:"Steam Cloud save sync") { [weak self] in
-                    Task { @MainActor in
-                        guard let self else { return }
-                        self.syncWork?.cancel();self.finishBackgroundTime()
-                        await self.session.disconnectGracefully()
-                    }
-                }
-            }
+            requestBackgroundTime()
             compare(automatically:true)
         } catch { message="Automatic save sync is pending. Your local saves are preserved; open Steam Cloud to review." }
     }
@@ -156,7 +164,7 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
         guard !Task.isCancelled,!busy,audited != nil else { finishBackgroundTime();return }
         switch automaticDecision() {
         case .equal:
-            do { try rememberCheckpoint(rows);message="Steam Cloud is up to date." }
+            do { try rememberCheckpoint(rows);needsReview=false;message="Steam Cloud is up to date." }
             catch { message=friendly(error) }
             finishBackgroundTime()
         case .upload: upload()
@@ -187,7 +195,7 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
     }
     private func finishStartup(offline:Bool=false) {
         guard startupBlocked, !busy, let resume=startupResume else { return }
-        startupCompleted=true;startupOffline=offline;startupBlocked=false;startupResume=nil
+        startupCompleted=true;startupOffline=offline;startupBlocked=false;startupResume=nil;needsReview=false
         writeTestStatus();resume()
     }
     func continueOffline() { guard !busy else { return };finishStartup(offline:true) }
@@ -210,7 +218,9 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
     }
     private func verifyStartup(_ previous:SteamCloudListing, direction:TCCloudDirection) async throws {
         try await current(previous)
-        let local=try await stableLocal(), verified=try mapped(previous,local,root:selectedRoot)
+        let local=try await stableLocal(), verified=try await comparable(previous,local)
+        try await current(previous)
+        guard try TCCloudStore.capture(Self.game) == local else { throw TCCloudError.invalid("Local progress changed while verifying sync. Compare again.") }
         let matches=verified.allSatisfy { direction == .cloud ? ($0.remote == nil || $0.same) : ($0.local == nil || $0.same) }
         guard matches else { throw TCCloudError.invalid("The selected sync direction has not been verified. The game is waiting; compare again.") }
         rows=verified;audited=previous
@@ -356,14 +366,30 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
         }
         return Set(found.keys).union(local.files.keys).sorted().map { TCCloudRow(path: $0, local: local.files[$0], remote: found[$0]) }
     }
+    private func comparable(_ listing:SteamCloudListing,_ local:TCCloudSnapshot) async throws -> [TCCloudRow] {
+        var records=try mapped(listing,local,root:selectedRoot)
+        for i in records.indices where records[i].path == "levels.txt" && !records[i].sameBytes {
+            if let here=records[i].local,let there=records[i].remote {
+                records[i].sameProgress=TCProgressRows.equivalent(here,try await fetch(there))
+            }
+        }
+        return records
+    }
     func compare(automatically:Bool=false) {
         guard !busy, account != nil else { return }
-        busy = true; rows = []; message = "Comparing saves…"
+        busy = true;cloudSyncRunning=true; rows = []; message = "Comparing saves…"
         syncWork=Task {
             defer {
-                busy=false;writeTestStatus()
+                busy=false;cloudSyncRunning=false;writeTestStatus()
                 if startupBlocked { afterStartupComparison() }
                 else if automatically { afterAutomaticComparison() }
+                else {
+                    if audited != nil && (rows.allSatisfy(\.same) || automaticDecision() == .equal) {
+                        do { try rememberCheckpoint(rows);needsReview=false }
+                        catch { message=friendly(error) }
+                    }
+                    finishBackgroundTime()
+                }
             }
             do {
                 if startupBlocked && !FileManager.default.fileExists(atPath:Self.game.path) { try FileManager.default.createDirectory(at:Self.game,withIntermediateDirectories:true) }
@@ -413,10 +439,10 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
     }
     func download() {
         guard !busy, let previous = audited else { return }
-        busy = true; message = "Downloading and checking Steam Cloud saves…"
+        busy = true;cloudSyncRunning=true; message = "Downloading and checking Steam Cloud saves…"
         syncWork=Task {
             var ready=false
-            defer { busy = false;writeTestStatus();finishBackgroundTime();if ready { finishStartup() } }
+            defer { busy = false;cloudSyncRunning=false;writeTestStatus();finishBackgroundTime();if ready { finishStartup() } }
             do {
                 try await current(previous)
                 let local = try await stableLocal()
@@ -463,7 +489,8 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
             "selected_root": selectedRoot, "cloud_files": files,
             "different_files": rows.filter { !$0.same }.count,
             "startup_blocked":startupBlocked,"startup_completed":startupCompleted,"startup_offline":startupOffline,
-            "launch_direction":launchDirection.rawValue,"uploads_permitted":Self.uploadsAllowed]
+            "launch_direction":launchDirection.rawValue,"uploads_permitted":Self.uploadsAllowed,
+            "last_verified_upload":lastVerifiedUpload]
         guard let raw = try? JSONSerialization.data(withJSONObject: status, options: [.sortedKeys]), raw.count <= 8 * 1024 * 1024 else { return }
         let home = ProcessInfo.processInfo.environment["HOME"] ?? NSHomeDirectory()
         try? raw.write(to: URL(fileURLWithPath: home).appendingPathComponent("Documents/TCCloud-status.json"), options: .atomic)
@@ -581,15 +608,15 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
             needsReview=true;message="Cloud uploads are disabled in this local regression session. Production launches can sync normally.";return
         }
         guard !busy, (!pending || startupBlocked), let previous = audited else { return }
-        busy = true; message = "Backing up both copies before upload…"
+        busy = true;cloudSyncRunning=true; message = "Backing up both copies before upload…"
         syncWork=Task {
             var ready=false
-            defer { busy = false;writeTestStatus();finishBackgroundTime();if ready { finishStartup() } }
+            defer { busy = false;cloudSyncRunning=false;writeTestStatus();finishBackgroundTime();if ready { finishStartup() } }
             var batchID: UInt64 = 0
             do {
                 if startupBlocked { try cancelPending() }
                 try await current(previous)
-                let local = try await stableLocal(), records = try mapped(previous, local, root: selectedRoot)
+                let local = try await stableLocal(), records = try await comparable(previous,local)
                 let wanted = records.filter { !$0.same && $0.local != nil }
                 guard !wanted.isEmpty else {
                     if startupBlocked { try await verifyStartup(previous,direction:.device) }
@@ -641,6 +668,7 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
                 if startupBlocked { try await verifyStartup(final,direction:.device) }
                 try rememberCheckpoint(try mapped(final,local,root:selectedRoot))
                 ready=startupBlocked
+                lastVerifiedUpload=UUID().uuidString
                 needsReview=false
                 rows = []; audited = nil; message = "Upload confirmed by Steam Cloud. The saved checkpoint and previous cloud copies are kept in local backups."
             } catch {

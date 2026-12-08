@@ -12,6 +12,20 @@ and when queued input makes the shim poll return immediately. The presenter
 keeps its independent background-GPU guard. Actual same-process background /
 foreground regression is required; compilation is not proof of resume.
 
+Build 177 parks the game stack inside that pump until UIKit becomes active
+again; UIKit timers and asynchronous Cloud work continue to be serviced. It
+also drains existing GL and presentation work on will-resign-active, without
+submitting another drawable. This addresses observed background GPU submission
+and Zink device loss, not a missing activation notification. A native CFRunLoop
+fixture verifies repeated inactive/foreground transitions and timer progress;
+actual Metal preservation remains a separate device check.
+
+Virtual mouse keys also take over any trackpad-generated hold before delivering
+their own edge. The current trackpad stroke keeps moving but cannot create a
+late tap or another hold after the virtual button releases. This includes a
+virtual key held before the trackpad finger lands. Ordinary independent taps
+and long-press dragging remain available on the following stroke.
+
 Steam Cloud now uses verified checkpoint history for automatic direction and
 bounded background/periodic upload attempts. See steam/README.md for conflict,
 retry and iOS force-quit limits. No arbitrary remote deletion is introduced.

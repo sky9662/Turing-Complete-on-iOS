@@ -34,7 +34,7 @@ cat > "$fw/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>com.sky9662.tccontrols</string>
 <key>CFBundleExecutable</key><string>TCControls</string>
 <key>CFBundlePackageType</key><string>FMWK</string>
-<key>CFBundleVersion</key><string>176</string>
+<key>CFBundleVersion</key><string>177</string>
 <key>CFBundleShortVersionString</key><string>0.1</string>
 <key>MinimumOSVersion</key><string>17.0</string>
 </dict></plist>
@@ -85,6 +85,11 @@ xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/steam/TCCloudStore.sw
 "$out/cloud-store-test" "$out/cloud-test-data"
 xcrun --sdk macosx swiftc -swift-version 5 -O "$source_dir/steam/TCCloudCheckpoint.swift" "$source_dir/steam/TCProgressRows.swift" "$source_dir/tests/cloud_checkpoint/main.swift" -o "$out/cloud-checkpoint-test"
 "$out/cloud-checkpoint-test"
+native_activity="$(uname -m)-apple-macos14.0"
+xcrun --sdk macosx clang -target "$native_activity" -fobjc-arc -O2 -Wall -Wextra -Werror -DTCI_ACTIVITY_TEST=1 -dynamiclib -framework Foundation -Wl,-undefined,dynamic_lookup "$source_dir/performance.m" -o "$out/activity-pump-test.dylib"
+xcrun --sdk macosx clang -target "$native_activity" -fobjc-arc -O2 -Wall -Wextra -Werror -framework Foundation -Wl,-export_dynamic "$source_dir/tests/activity_pump/main.m" -o "$out/activity-pump-test"
+"$out/activity-pump-test" "$out/activity-pump-test.dylib"
+TCI_FRAME_PUMP=0 "$out/activity-pump-test" "$out/activity-pump-test.dylib"
 # Compile the real CM/auth/Cloud transport on the host too, with offline wire
 # fixtures. No Keychain item, Steam account or live network request is used.
 bash "$source_dir/steam/build_decoder.sh" "$out/chunk-host" "$(uname -m)-apple-macos14.0" macosx

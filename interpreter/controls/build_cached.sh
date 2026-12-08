@@ -21,7 +21,7 @@ plutil -replace CFBundleExecutable -string TCEvents "$events/Info.plist"
 plutil -replace CFBundleIdentifier -string com.sky9662.tcevents "$events/Info.plist"
 xcrun lipo "$events/TCEvents" -verify_arch arm64
 xcrun vtool -show-build "$events/TCEvents" | grep -i 'platform IOS'
-if xcrun nm -gUj "$events/TCEvents" | grep -Fx _TCRenderObservationForTest; then echo "Test-only renderer export in shipped SDK" >&2; exit 1; fi
+if xcrun nm -gUj "$events/TCEvents" | grep -E '^_(TCRenderObservationForTest|TCPerformancePumpForTest)$'; then echo "Test-only export in shipped SDK" >&2; exit 1; fi
 native="$(uname -m)-apple-macos14.0"
 xcrun --sdk macosx clang -target "$native" -fobjc-arc -O2 -Wall -Wextra -Werror -DTCI_LOCAL_CONTROL=1 -dynamiclib -framework Foundation -Wl,-undefined,dynamic_lookup "$repo/interpreter/runtime/application_event.m" "$repo/interpreter/controls/text_input.m" "$repo/interpreter/controls/performance.m" "$repo/interpreter/controls/window_geometry.m" "$repo/interpreter/controls/audio_probe.m" "$repo/interpreter/controls/audio_compat.m" -o "$out/TCEvents-test.dylib"
 xcrun --sdk macosx clang -target "$native" -fobjc-arc -O2 -Wall -Wextra -Werror -framework Foundation -framework CoreGraphics "$repo/interpreter/runtime/test_events.m" -o "$out/events-test"

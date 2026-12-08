@@ -30,7 +30,7 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                 }
                 if model.fullScreenTrackpad && !model.editing && !model.menu && !model.help && !model.cloud {
                     // Below virtual keys and the toolbar, which keep their hit targets.
-                    TCTouchpadSurface(sensitivity: model.sensitivity, acceleration: model.acceleration)
+                    TCTouchpadSurface(sensitivity: model.sensitivity, acceleration: model.acceleration, externalHeld:model.virtualButtonsHeld)
                         .frame(width: screen.width, height: screen.height)
                 }
                 if (model.visible || model.editing) && !model.menu && !model.help {
@@ -46,7 +46,7 @@ private func tcPadRect(_ screen: CGSize, _ insets: UIEdgeInsets) -> CGRect {
                         RoundedRectangle(cornerRadius: 16).fill(BCDStyle.ground.opacity(model.opacity * 0.8))
                         RoundedRectangle(cornerRadius: 16).stroke(BCDStyle.lavender.opacity(model.opacity), lineWidth: 1)
                         Text("Trackpad").font(BCDStyle.label(12)).foregroundStyle(BCDStyle.textSoft).allowsHitTesting(false)
-                        TCTouchpadSurface(sensitivity: model.sensitivity, acceleration: model.acceleration)
+                        TCTouchpadSurface(sensitivity: model.sensitivity, acceleration: model.acceleration, externalHeld:model.virtualButtonsHeld)
                     }.frame(width: pad.width, height: pad.height).position(x: pad.midX, y: pad.midY)
                 }
                 if model.editing {
@@ -161,8 +161,9 @@ private struct TCControlsLegal: View {
 private struct TCTouchpadSurface: UIViewRepresentable {
     let sensitivity: Double
     let acceleration: Double
+    let externalHeld: Bool
     func makeUIView(context: Context) -> TCTouchpadView { TCTouchpadView() }
-    func updateUIView(_ view: TCTouchpadView, context: Context) { view.sensitivity = sensitivity;view.acceleration=acceleration }
+    func updateUIView(_ view: TCTouchpadView, context: Context) { view.sensitivity = sensitivity;view.acceleration=acceleration;view.externalMouse(held:externalHeld) }
     static func dismantleUIView(_ view: TCTouchpadView, coordinator: ()) { view.cancel() }
 }
 private final class TCTouchpadView: UIView {
@@ -182,6 +183,7 @@ private final class TCTouchpadView: UIView {
         super.init(frame: .zero); isMultipleTouchEnabled = true; backgroundColor = .clear
         accessibilityLabel = "Relative mouse trackpad"
         NotificationCenter.default.addObserver(self, selector: #selector(cancel), name: UIApplication.willResignActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(virtualMouseChanged(_:)), name: TCVirtualMouseButtonsChanged, object:nil)
     }
     required init?(coder: NSCoder) { fatalError() }
     override func layoutSubviews() {
@@ -205,6 +207,8 @@ private final class TCTouchpadView: UIView {
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { cancel() }
     private func update() { logic.update(Array(fingers.values), time: ProcessInfo.processInfo.systemUptime) }
     @objc func cancel() { generation += 1; fingers.removeAll(); logic.cancel() }
+    func externalMouse(held:Bool) { logic.externalMouseButtons(held:held) }
+    @objc private func virtualMouseChanged(_ note:Notification) { externalMouse(held:note.userInfo?["held"] as? Bool ?? false) }
 }
 
 // Direct mode passes uncovered regions to the game. Full-screen relative mode

@@ -333,4 +333,21 @@ check(sharedEvents.last == "down" && simultaneousPad.count == 1,"mouse down deli
 simultaneousKey.lift()
 check(sharedEvents.last == "up" && simultaneousPad.count == 1,"mouse up delivered without lifting trackpad finger")
 simultaneousPad.cancel()
+do {
+    var history:[TCPadEvent]=[]
+    let trackpad=TCTouchpadLogic { history.append($0) }
+    trackpad.update([.zero],time:0);trackpad.longPress(time:0.36)
+    trackpad.externalMouseButtons(held:true)
+    check(history == [.button(0,true),.button(0,false)] && trackpad.count == 1 && !trackpad.dragging,"virtual mouse takes over a trackpad hold before its own edge")
+    history=[];trackpad.update([CGPoint(x:30,y:0)],time:0.5)
+    trackpad.externalMouseButtons(held:false);trackpad.longPress(time:1)
+    trackpad.update([],time:1.1)
+    check(history == [.move(30,0)],"takeover preserves movement and cannot generate a delayed tap/hold on lift")
+    history=[];trackpad.externalMouseButtons(held:true);trackpad.update([.zero],time:2)
+    trackpad.longPress(time:2.4);trackpad.externalMouseButtons(held:false);trackpad.longPress(time:3)
+    trackpad.update([],time:3.1)
+    check(history.isEmpty,"virtual hold before touch also suppresses automatic drag until that stroke ends")
+    trackpad.update([.zero],time:4);trackpad.update([],time:4.1)
+    check(history == [.button(0,true),.button(0,false)],"ordinary tapping returns on the next independent stroke")
+}
 print("Controls: \(checks) gesture, press, layout, coordinated sync, ARM64 input/path bounds and preservation checks PASS")

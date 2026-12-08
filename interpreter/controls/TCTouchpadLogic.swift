@@ -2,6 +2,7 @@
 // Copyright 2026 sky9662
 import Foundation
 import CoreGraphics
+let TCVirtualMouseButtonsChanged=Notification.Name("TCVirtualMouseButtonsChanged")
 
 enum TCPadEvent: Equatable {
     case move(Double, Double), scroll(Double, Double), button(Int, Bool)
@@ -17,6 +18,8 @@ final class TCTouchpadLogic {
     private var began = 0.0
     private var travel = 0.0
     private var lastTime = 0.0
+    private var externalHeld = false
+    private var suppressClick = false
     private(set) var dragging = false
     init(send: @escaping (TCPadEvent) -> Void) { self.send = send }
     func update(_ points: [CGPoint], time: Double, cancelled: Bool = false) {
@@ -24,14 +27,14 @@ final class TCTouchpadLogic {
         let next = points.count
         if next == 0 {
             if dragging { send(.button(0, false)) }
-            else if count > 0, travel < 8, time - began < 0.35, peak <= 2 {
+            else if !suppressClick, count > 0, travel < 8, time - began < 0.35, peak <= 2 {
                 let button = peak == 2 ? 1 : 0
                 send(.button(button, true)); send(.button(button, false))
             }
             count = 0; peak = 0; dragging = false; lastTime = 0; return
         }
         let center = CGPoint(x: points.map(\.x).reduce(0,+) / CGFloat(next), y: points.map(\.y).reduce(0,+) / CGFloat(next))
-        if count == 0 { began = time; travel = 0; peak = next }
+        if count == 0 { began = time; travel = 0; peak = next; suppressClick=externalHeld }
         if next == count {
             let dx = Double(center.x - last.x), dy = Double(center.y - last.y)
             travel += hypot(dx, dy)
@@ -51,11 +54,20 @@ final class TCTouchpadLogic {
         count = next; peak = max(peak, next); last = center; lastTime = time
     }
     func longPress(time: Double) {
-        guard count == 1, peak == 1, travel < 8, !dragging, time - began >= 0.35 else { return }
+        guard !suppressClick, count == 1, peak == 1, travel < 8, !dragging, time - began >= 0.35 else { return }
         dragging = true; send(.button(0, true))
     }
     func cancel() {
         if dragging { send(.button(0, false)) }
         count = 0; peak = 0; dragging = false; lastTime = 0
+    }
+    func externalMouseButtons(held:Bool) {
+        externalHeld=held
+        if held {
+            suppressClick=true
+            if dragging { send(.button(0,false));dragging=false }
+        }
+        // Keep the centroid and movement alive. Suppression lasts until this
+        // stroke ends, so lifting a virtual button cannot create a late click.
     }
 }
