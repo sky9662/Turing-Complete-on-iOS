@@ -107,7 +107,9 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
         if backgroundTask != .invalid { UIApplication.shared.endBackgroundTask(backgroundTask);backgroundTask = .invalid }
     }
     private func requestBackgroundTime() {
-        guard UIApplication.shared.applicationState != .active,backgroundTask == .invalid else { return }
+        // Acquire before the asynchronous transfer, including a checkpoint
+        // begun in foreground, so entering background cannot suspend it first.
+        guard backgroundTask == .invalid else { return }
         backgroundTask=UIApplication.shared.beginBackgroundTask(withName:"Steam Cloud save sync") { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -439,6 +441,7 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
     }
     func download() {
         guard !busy, let previous = audited else { return }
+        requestBackgroundTime()
         busy = true;cloudSyncRunning=true; message = "Downloading and checking Steam Cloud saves…"
         syncWork=Task {
             var ready=false
@@ -608,6 +611,7 @@ enum TCCloudDirection: String, CaseIterable, Identifiable {
             needsReview=true;message="Cloud uploads are disabled in this local regression session. Production launches can sync normally.";return
         }
         guard !busy, (!pending || startupBlocked), let previous = audited else { return }
+        requestBackgroundTime()
         busy = true;cloudSyncRunning=true; message = "Backing up both copies before upload…"
         syncWork=Task {
             var ready=false
