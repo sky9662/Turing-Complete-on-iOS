@@ -1,0 +1,68 @@
+name: Publish v0.51 public preview
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v0-51.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: tc-public-v0-51
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f05603222898552b234d45862b226ffcb21f03b3
+          persist-credentials: false
+      - name: Verify successful source build and original artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/actions/runs/48284272861" --jq '.head_sha + " " + .conclusion')" = 'f05603222898552b234d45862b226ffcb21f03b3 success'
+          if gh release view v0.51 --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo 'v0.51 already exists; leaving it unchanged.'
+            exit 0
+          fi
+          gh api "repos/$GH_REPO/actions/artifacts/16273932282/zip" > setup-artifact.zip
+          echo 'f74689ecfcda7a69624429b4887efa0002860b479b6fb2b13ba1bc7d7b01b118  setup-artifact.zip' | sha256sum -c -
+          unzip -q setup-artifact.zip -d release
+          (cd release && sha256sum -c TuringComplete-Setup.ipa.sha256 && unzip -tq TuringComplete-Setup.ipa)
+          python3 - <<'PY'
+          import io, tarfile, zipfile, pathlib, plistlib
+          with zipfile.ZipFile('release/TuringComplete-Setup.ipa') as z:
+              for n in z.namelist():
+                  p=pathlib.PurePosixPath(n)
+                  assert p.name not in {'Turing Complete','compile.dylib','game_engine.dylib','libsteam_api.dylib','embedded.mobileprovision'},n
+                  assert not {'asset','TCDownloads','TCConversions','TCCloud'} & set(p.parts),n
+              root='Payload/TuringComplete.app/'
+              info=plistlib.loads(z.read(root+'Info.plist'))
+              assert info['TCBootstrapOnly'] is True
+              with tarfile.open(fileobj=io.BytesIO(z.read(root+'TCControls-source.tgz')),mode='r:gz') as source:
+                  assert not any(pathlib.PurePosixPath(n).parts[0:1]==('jit',) for n in source.getnames())
+          print('Verified source-only setup and absence of retired jit/ source directory.')
+          PY
+          cat > notes.md <<'EOF'
+          Maintenance update of the experimental public preview.
+
+          - Full ARM64/VIXL rebuild with passing CI and IPA integrity checks.
+          - Removes retired StikJIT integration from the current corresponding source archive.
+          - No intended change to gameplay, touch controls, Steam download or Cloud functionality.
+          - Requires sideloading and a valid Steam license for Turing Complete. No game files included.
+          - This exact rebuild has not yet been independently tested on a physical iPhone/iPad.
+
+          Unofficial compatibility project; not endorsed or authorized by Valve or the game developer. See the README for third-party Steam protocol and local binary adaptation disclosures.
+
+          Source: f05603222898552b234d45862b226ffcb21f03b3
+          CI: https://github.com/sky9662/Turing-Complete-on-iOS/actions/runs/48284272861
+          EOF
+          printf '\nIPA SHA-256: %s\n' "$(sha256sum release/TuringComplete-Setup.ipa | cut -d' ' -f1)" >> notes.md
+          gh release create v0.51 release/TuringComplete-Setup.ipa --repo "$GH_REPO" --target f05603222898552b234d45862b226ffcb21f03b3 --title 'Turing Complete on iOS v0.51' --notes-file notes.md --prerelease
