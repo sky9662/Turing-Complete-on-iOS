@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   jit-helper:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -34,7 +34,7 @@ jobs:
           path: TCJITReadiness-unsigned.ipa
           if-no-files-found: error
   jit-source-allocator:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: xcode-27
     timeout-minutes: 10
     steps:
@@ -53,7 +53,7 @@ jobs:
           xcrun nm -u "$RUNNER_TEMP/tc-jit-source-probe.o" | grep -F _pthread_jit_write_with_callback_np
           if xcrun nm -u "$RUNNER_TEMP/tc-jit-source-probe.o" | grep -F _pthread_jit_write_protect_np; then exit 1; fi
   gl-probe:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -91,7 +91,7 @@ jobs:
           path: TCGLProbe-unsigned.ipa
           if-no-files-found: error
   upstream-probe:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -162,16 +162,16 @@ jobs:
           if-no-files-found: error
   publish-diagnostics:
     needs: [gl-probe, upstream-probe]
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: tc-compatibility-diagnostics-unsigned
           path: release
-      - name: Publish source-only diagnostic IPA in public build repository
+      - name: Verify source-only diagnostic IPA in public build repository (Actions artifacts only)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -179,21 +179,21 @@ jobs:
         run: |
           set -euxo pipefail
           test "$(gh repo view "$GH_REPO" --json isPrivate --jq .isPrivate)" = false
-          test "$GH_REPO" = sky9662/macos-on-ios-build
-          gh release create "$TAG" release/TCCompatibilityDiagnostics-unsigned.ipa --target "$GITHUB_SHA" --title "TC compatibility diagnostics $TAG" --notes "Source-only unsigned compatibility probe. Not the game. Sign locally. No commercial game files." --prerelease
+          test "$GITHUB_REPOSITORY_ID" = 1472969795
+          echo 'Development artifacts verified; public releases are published separately.'
 
   publish-jit-readiness:
     needs: [jit-helper]
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: tc-jit-readiness-unsigned
           path: jit-release
-      - name: Publish distinct diagnostic IPA only (public source-only build)
+      - name: Verify distinct diagnostic IPA only (public source-only build) (Actions artifacts only)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -201,5 +201,5 @@ jobs:
         run: |
           set -euxo pipefail
           test "$(gh repo view "$GH_REPO" --json isPrivate --jq .isPrivate)" = false
-          test "$GH_REPO" = sky9662/macos-on-ios-build
-          gh release create "$TAG" jit-release/TCJITReadiness-unsigned.ipa --target "$GITHUB_SHA" --title "TC JIT readiness $TAG" --notes "Unsigned diagnostic only; no game code, credentials or profiles. StikJIT 2.0.1 (MPL-2.0) source: https://github.com/StikDebug/StikJIT/tree/2.0.1 . This release is a preparation-only diagnostic; no debugger attachment or game execution. Device-specific behavior remains unverified for this build." --prerelease
+          test "$GITHUB_REPOSITORY_ID" = 1472969795
+          echo 'Development artifacts verified; public releases are published separately.'

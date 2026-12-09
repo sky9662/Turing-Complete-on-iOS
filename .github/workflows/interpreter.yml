@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   select-apple:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: ubuntu-latest
     outputs:
       mode: ${{ steps.select.outputs.mode }}
@@ -26,7 +26,7 @@ jobs:
       - id: select
         run: python3 interpreter/controls/select_build.py >> "$GITHUB_OUTPUT"
   portable:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -57,7 +57,7 @@ jobs:
           clang -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined interpreter/controls/steam/SecureInstallTree.c interpreter/controls/tests/secure_tree.c -o "$RUNNER_TEMP/secure-tree-test"
           "$RUNNER_TEMP/secure-tree-test"
   vixl-reference:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -82,7 +82,7 @@ jobs:
           c++ -std=c++17 -O2 -DVIXL_INCLUDE_SIMULATOR_AARCH64 $(pkg-config --cflags vixl) -I/usr/include/vixl interpreter/vixl_reference.cc "$RUNNER_TEMP/tc-subset.o" $(pkg-config --libs vixl) -o "$RUNNER_TEMP/tc-vixl-reference"
           timeout 30s "$RUNNER_TEMP/tc-vixl-reference"
   vixl-source:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -109,7 +109,7 @@ jobs:
           retention-days: 1
   vixl-apple:
     needs: [vixl-source, select-apple]
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: ${{ needs.select-apple.outputs.runner }}
     timeout-minutes: 25
     steps:
@@ -190,10 +190,10 @@ jobs:
           if-no-files-found: error
   publish-vixl-device:
     needs: [portable, vixl-reference, vixl-apple, select-apple]
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1472969795' && github.event.repository.private == false && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/download-artifact@v4
         if: needs.select-apple.outputs.mode == 'full'
@@ -208,7 +208,7 @@ jobs:
         with:
           name: tc-phone-setup
           path: release
-      - name: Publish direct unsigned diagnostic IPA
+      - name: Verify direct unsigned diagnostic IPA (Actions artifacts only)
         if: needs.select-apple.outputs.mode == 'full'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -216,11 +216,11 @@ jobs:
           TAG: tc-vixl-device-probe-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euxo pipefail
-          test "$GH_REPO" = sky9662/macos-on-ios-build
+          test "$GITHUB_REPOSITORY_ID" = 1472969795
           (cd release && sha256sum -c tc-vixl-probe.ipa.sha256 && unzip -tq tc-vixl-probe.ipa)
           (cd release && sha256sum -c TCIRuntimeKit.zip.sha256 && unzip -tq TCIRuntimeKit.zip && sha256sum -c TuringComplete-Setup.ipa.sha256 && unzip -tq TuringComplete-Setup.ipa)
-          gh release create "$TAG" release/tc-vixl-probe.ipa release/tc-vixl-probe.ipa.sha256 release/TCIRuntimeKit.zip release/TCIRuntimeKit.zip.sha256 release/TuringComplete-Setup.ipa release/TuringComplete-Setup.ipa.sha256 --target "$GITHUB_SHA" --title "VIXL diagnostics and source runtime $TAG" --notes "Unsigned UIKit diagnostic and independently authored interpreter bridge runtime kit. Native rewritten synthetic fixture checked in CI. No game content, host JIT, credentials or signing profiles. Actual game execution remains unverified." --prerelease
-      - name: Publish source-only controls kit with immutable interpreter baseline
+          echo 'Development artifacts verified; public releases are published separately.'
+      - name: Verify source-only controls kit with immutable interpreter baseline (Actions artifacts only)
         if: needs.select-apple.outputs.mode == 'controls'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -228,6 +228,6 @@ jobs:
           TAG: tc-controls-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euxo pipefail
-          test "$GH_REPO" = sky9662/macos-on-ios-build
+          test "$GITHUB_REPOSITORY_ID" = 1472969795
           (cd release && sha256sum -c TCIRuntimeKit.zip.sha256 && unzip -tq TCIRuntimeKit.zip && sha256sum -c TuringComplete-Setup.ipa.sha256 && unzip -tq TuringComplete-Setup.ipa)
-          gh release create "$TAG" release/TCIRuntimeKit.zip release/TCIRuntimeKit.zip.sha256 release/TuringComplete-Setup.ipa release/TuringComplete-Setup.ipa.sha256 --target "$GITHUB_SHA" --title "Source controls runtime $TAG" --notes "iOS ARM64 controls/events frameworks, native host event/layout/gesture tests, and complete corresponding source. Interpreter and conversion tools are byte-identical to the immutable native-ARM64-verified baseline checked in CI. Exact baseline commit, artifact URL and digest are recorded in the bundled corresponding source and baseline metadata. No new native ARM64 interpreter run is asserted. No game content, saves, credentials or signing profiles." --prerelease
+          echo 'Development artifacts verified; public releases are published separately.'

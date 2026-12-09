@@ -1,4 +1,4 @@
-name: Publish refreshed Mesa local runtime kit
+name: Build refreshed Mesa local runtime kit
 on:
   push:
     branches: [main]
@@ -20,7 +20,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   verify:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
@@ -35,7 +35,7 @@ jobs:
           curl --fail --silent --show-error --location --retry 2 \
             -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/sky9662/macos-on-ios-build/actions/artifacts/15121266496/zip \
+            https://api.github.com/repos/${GITHUB_REPOSITORY}/actions/artifacts/15121266496/zip \
             -o original-kit.zip
           echo "b150d299ed9ca85485e8099d3c9e981f08be17b2221e22251d6233298f52976a  original-kit.zip" | shasum -a 256 -c -
           unzip -t original-kit.zip
@@ -79,16 +79,16 @@ jobs:
           if-no-files-found: error
   publish:
     needs: verify
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: tc-mesa-runtime-kit-release
           path: release
-      - name: Publish direct public kit ZIP
+      - name: Verify direct public kit ZIP (Actions artifacts only)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -96,6 +96,6 @@ jobs:
         run: |
           set -euxo pipefail
           test "$(gh repo view "$GH_REPO" --json isPrivate --jq .isPrivate)" = false
-          test "$GH_REPO" = sky9662/macos-on-ios-build
+          test "$GITHUB_REPOSITORY_ID" = 1472969795
           (cd release && sha256sum -c TCMesaRuntimeKit.zip.sha256)
-          gh release create "$TAG" release/TCMesaRuntimeKit.zip release/TCMesaRuntimeKit.zip.sha256 --target "$GITHUB_SHA" --title "Mesa local runtime kit $TAG" --notes "Source-only compatibility kit with previously built Mesa frameworks and refreshed local audit tools. No game files, signing credentials or device records. Static and synthetic fixture checks only; game JIT and launch remain unverified." --prerelease
+          echo 'Development artifacts verified; public releases are published separately.'

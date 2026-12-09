@@ -42,7 +42,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   windows-unit:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,7 +55,7 @@ jobs:
       - run: python scripts/test_tc_windows.py
       - run: python scripts/test_tc_package.py
   mac-real:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: xcode-27
     timeout-minutes: 15
     steps:

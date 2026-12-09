@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   desktop-gl:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: xcode-27
     timeout-minutes: 180
     steps:

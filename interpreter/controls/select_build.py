@@ -3,10 +3,11 @@
 An unknown path, interpreter source change, dependency change or core build/test
 recipe change selects the original full ARM64 build. No test result is invented.
 """
-import pathlib, subprocess, sys
+import os, pathlib, subprocess, sys
 
 BASELINE = 'f15540ab6fc38ffa253b359b9e49496d5ef4ff77'
-KIT_URL = 'https://github.com/sky9662/macos-on-ios-build/releases/download/tc-vixl-device-probe-47583884316-1/TCIRuntimeKit.zip'
+REPO = os.environ.get('GITHUB_REPOSITORY', 'sky9662/macos-on-ios-build')
+KIT_URL = f'https://github.com/{REPO}/raw/48ba14f901074def868e461626f4673c5c72434a/build-dependencies/TCIRuntimeKit.zip'
 KIT_SHA256 = '835a792de3ce6f0017953588ce8faf7a9a1e9de0bb7f11134ca86645e7c1a7fe'
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ALLOWED = {'README.md', '.github/workflows/interpreter.yml',

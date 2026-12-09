@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   mac-context:
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: xcode-27
     timeout-minutes: 20
     steps:
@@ -47,16 +47,16 @@ jobs:
           if-no-files-found: error
   publish:
     needs: mac-context
-    if: github.repository == 'sky9662/macos-on-ios-build' && github.event.repository.private == false
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: tc-mesa-diagnostics-unsigned
           path: release
-      - name: Publish direct unsigned diagnostic IPA
+      - name: Verify direct unsigned diagnostic IPA (Actions artifacts only)
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -64,5 +64,5 @@ jobs:
         run: |
           set -euxo pipefail
           test "$(gh repo view "$GH_REPO" --json isPrivate --jq .isPrivate)" = false
-          test "$GH_REPO" = sky9662/macos-on-ios-build
-          gh release create "$TAG" release/TCMesaDiagnostics-unsigned.ipa --target "$GITHUB_SHA" --title "Mesa desktop GL diagnostics $TAG" --notes "Source-only Mac ARM64 compatibility diagnostic. OSMesa/Zink/MoltenVK from verified run 45802030168. No game code, credentials, profiles, or JIT execution. Device rendering unverified." --prerelease
+          test "$GITHUB_REPOSITORY_ID" = 1472969795
+          echo 'Development artifacts verified; public releases are published separately.'
