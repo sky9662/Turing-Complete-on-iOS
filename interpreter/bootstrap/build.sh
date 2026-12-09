@@ -6,7 +6,7 @@ mkdir -p "$2"
 out="$(cd "$2" && pwd)"
 runtime="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 sdk="$(xcrun --sdk iphoneos --show-sdk-path)"
-repo_slug="${GITHUB_REPOSITORY:-sky9662/macos-on-ios-build}"
+repo_slug="${GITHUB_REPOSITORY:-sky9662/Turing-Complete-on-iOS}"
 curl --fail --location --retry 2 "https://github.com/$repo_slug/raw/48ba14f901074def868e461626f4673c5c72434a/build-dependencies/TCMesaRuntimeKit.zip" -o "$out/mesa.zip"
 printf '%s  mesa.zip\n' 20f960226297f59db95399ede195e906f0df1984529d8fec2a4c0474af1a264e > "$out/mesa.sha256"
 (cd "$out" && shasum -a 256 -c mesa.sha256)

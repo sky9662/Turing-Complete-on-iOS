@@ -4,7 +4,7 @@ An experimental, unofficial project for playing [Turing Complete](https://store.
 
 **No JIT required. No game files included. Sideloading required.**
 
-[Download the Setup IPA](https://github.com/sky9662/macos-on-ios-build/releases/tag/v0.5) · [Report an issue](https://github.com/sky9662/macos-on-ios-build/issues)
+[Download the Setup IPA](https://github.com/sky9662/Turing-Complete-on-iOS/releases/tag/v0.5) · [Report an issue](https://github.com/sky9662/Turing-Complete-on-iOS/issues)
 
 ![Turing Complete running on iOS with customizable touch controls](docs/images/gameplay.webp)
 
@@ -22,7 +22,7 @@ An experimental, unofficial project for playing [Turing Complete](https://store.
 
 You must own Turing Complete on Steam. Public downloads contain the setup app and compatibility components only, not the commercial game.
 
-1. Download `TuringComplete-Setup.ipa` from [Releases](https://github.com/sky9662/macos-on-ios-build/releases/tag/v0.5) and install it using your usual iOS/iPadOS sideloading tool.
+1. Download `TuringComplete-Setup.ipa` from [Releases](https://github.com/sky9662/Turing-Complete-on-iOS/releases/tag/v0.5) and install it using your usual iOS/iPadOS sideloading tool.
 2. Open the setup app, sign in to your Steam account, complete Steam Guard verification if required, and download your purchased game.
 3. Choose the tested game version **2.1.334**, or try the latest version at your own risk.
 4. Let the app convert the game on your device and export an IPA. Install that IPA using your usual signing tool.

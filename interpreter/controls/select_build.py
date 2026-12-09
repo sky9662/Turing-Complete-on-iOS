@@ -6,7 +6,7 @@ recipe change selects the original full ARM64 build. No test result is invented.
 import os, pathlib, subprocess, sys
 
 BASELINE = 'f15540ab6fc38ffa253b359b9e49496d5ef4ff77'
-REPO = os.environ.get('GITHUB_REPOSITORY', 'sky9662/macos-on-ios-build')
+REPO = os.environ.get('GITHUB_REPOSITORY', 'sky9662/Turing-Complete-on-iOS')
 KIT_URL = f'https://github.com/{REPO}/raw/48ba14f901074def868e461626f4673c5c72434a/build-dependencies/TCIRuntimeKit.zip'
 KIT_SHA256 = '835a792de3ce6f0017953588ce8faf7a9a1e9de0bb7f11134ca86645e7c1a7fe'
 ROOT = pathlib.Path(__file__).resolve().parents[2]

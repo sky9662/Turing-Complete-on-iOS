@@ -4,7 +4,6 @@ on:
     branches: [main]
     paths:
       - 'probe/**'
-      - 'jit/**'
       - 'diagnostics/**'
       - 'scripts/**'
       - 'licenses/**'
@@ -16,42 +15,6 @@ concurrency:
   group: tc-arm-probe
   cancel-in-progress: false
 jobs:
-  jit-helper:
-    if: github.repository_id == '1472969795' && github.event.repository.private == false
-    runs-on: xcode-27
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Validate XcodeGen project structure
-        run: python3 scripts/check_jit_project.py jit/project.yml
-      - name: Verify and compile StikJIT host and independent extension
-        run: bash scripts/build_jit_host.sh
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tc-jit-readiness-unsigned
-          path: TCJITReadiness-unsigned.ipa
-          if-no-files-found: error
-  jit-source-allocator:
-    if: github.repository_id == '1472969795' && github.event.repository.private == false
-    runs-on: xcode-27
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-      - name: Validate isolated allocator layout and iOS callback API
-        run: |
-          set -euxo pipefail
-          test "$(uname -m)" = arm64
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-          xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror scripts/test_jit_layout.c -o "$RUNNER_TEMP/tc-jit-layout"
-          "$RUNNER_TEMP/tc-jit-layout"
-          xcrun --sdk macosx clang -std=c11 -Wall -Wextra -Werror scripts/test_jit_region.c -o "$RUNNER_TEMP/tc-jit-region"
-          "$RUNNER_TEMP/tc-jit-region"
-          xcrun --sdk iphoneos clang -target arm64-apple-ios26.0 -Wall -Wextra -Werror -c jit/Allocator/source_probe.c -o "$RUNNER_TEMP/tc-jit-source-probe.o"
-          xcrun nm -u "$RUNNER_TEMP/tc-jit-source-probe.o" | grep -F _pthread_jit_write_with_callback_np
-          if xcrun nm -u "$RUNNER_TEMP/tc-jit-source-probe.o" | grep -F _pthread_jit_write_protect_np; then exit 1; fi
   gl-probe:
     if: github.repository_id == '1472969795' && github.event.repository.private == false
     runs-on: xcode-27
@@ -182,24 +145,3 @@ jobs:
           test "$GITHUB_REPOSITORY_ID" = 1472969795
           echo 'Development artifacts verified; public releases are published separately.'
 
-  publish-jit-readiness:
-    needs: [jit-helper]
-    if: github.repository_id == '1472969795' && github.event.repository.private == false
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: tc-jit-readiness-unsigned
-          path: jit-release
-      - name: Verify distinct diagnostic IPA only (public source-only build) (Actions artifacts only)
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: tc-jit-readiness-${{ github.run_id }}-${{ github.run_attempt }}
-        run: |
-          set -euxo pipefail
-          test "$(gh repo view "$GH_REPO" --json isPrivate --jq .isPrivate)" = false
-          test "$GITHUB_REPOSITORY_ID" = 1472969795
-          echo 'Development artifacts verified; public releases are published separately.'

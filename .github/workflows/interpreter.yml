@@ -1,7 +1,7 @@
 name: Bounded ARM64 interpreter feasibility
 on:
   push:
-    branches: [main]
+    branches: [main, cleanup/legacy-jit]
     paths:
       - 'interpreter/**'
       - '.github/workflows/interpreter.yml'
@@ -47,6 +47,22 @@ jobs:
           "$RUNNER_TEMP/sparse-memory-test"
           cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -g interpreter/arm64_subset.c interpreter/test.c -o "$RUNNER_TEMP/interpreter-test"
           "$RUNNER_TEMP/interpreter-test"
+      - name: Verify retired JIT integration is gone and retained audit tools work
+        if: github.ref == 'refs/heads/cleanup/legacy-jit'
+        run: |
+          set -euxo pipefail
+          test ! -e jit
+          for file in build_jit_host.sh check_jit_ipa.py check_jit_project.py jit_readiness.py test_jit_layout.c test_jit_readiness.py test_jit_region.c; do
+            test ! -e "scripts/$file"
+          done
+          if git grep -n -I -E 'jit/(Allocator|Host|Helper|Shared|Tests|project\.yml)|scripts/(build_jit_host\.sh|check_jit_ipa\.py|check_jit_project\.py|jit_readiness\.py|test_jit_layout\.c|test_jit_readiness\.py|test_jit_region\.c)' -- scripts interpreter .github/workflows ':!.github/workflows/interpreter.yml'; then
+            echo 'An active reference to removed legacy code remains.'
+            exit 1
+          fi
+          python3 scripts/test_tc_jit_audit.py
+          python3 scripts/test_audit_mac_bundle.py
+          python3 scripts/test_tc_package.py
+          bash -n interpreter/bootstrap/build.sh
       - name: Check bounded content decoders with sanitizers and synthetic input
         run: |
           set -euxo pipefail
@@ -190,7 +206,7 @@ jobs:
           if-no-files-found: error
   publish-vixl-device:
     needs: [portable, vixl-reference, vixl-apple, select-apple]
-    if: github.repository_id == '1472969795' && github.event.repository.private == false && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1472969795' && github.event.repository.private == false && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/cleanup/legacy-jit')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -231,3 +247,25 @@ jobs:
           test "$GITHUB_REPOSITORY_ID" = 1472969795
           (cd release && sha256sum -c TCIRuntimeKit.zip.sha256 && unzip -tq TCIRuntimeKit.zip && sha256sum -c TuringComplete-Setup.ipa.sha256 && unzip -tq TuringComplete-Setup.ipa)
           echo 'Development artifacts verified; public releases are published separately.'
+
+  promote-validated-cleanup:
+    needs: [select-apple, portable, vixl-reference, vixl-apple, publish-vixl-device]
+    if: github.repository_id == '1472969795' && github.event.repository.private == false && github.event_name == 'push' && github.ref == 'refs/heads/cleanup/legacy-jit' && needs.select-apple.outputs.mode == 'full'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+      - name: Fast-forward main only to the exact successfully built commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git fetch origin main refs/heads/cleanup/legacy-jit
+          test "$(git rev-parse origin/main)" = 'f2bf838e1067599cb14e6f5b1f38e24196688a6f'
+          test "$(git ls-remote origin refs/heads/cleanup/legacy-jit | cut -f1)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor origin/main "$GITHUB_SHA"
+          git push origin "$GITHUB_SHA:refs/heads/main"
