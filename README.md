@@ -1,6 +1,6 @@
 # Turing Complete on iOS
 
-An experimental, unofficial project for playing [Turing Complete](https://store.steampowered.com/app/1444480/Turing_Complete/) on iPhone and iPad using your own Steam copy of the game.
+An experimental, unofficial compatibility layer for running [Turing Complete](https://store.steampowered.com/app/1444480/Turing_Complete/) on iPhone and iPad. You must purchase the game on Steam and sign in with your own account to download your licensed macOS copy directly from Steam. All compatibility processing takes place on your own device, preserving the original downloaded files and game content. No commercial game files are distributed.
 
 **No JIT required. No game files included. Sideloading required. A valid Steam license is required.**
 
@@ -43,7 +43,7 @@ Authentication uses Valve's IAuthenticationService endpoint, including the Steam
 
 ### Local compatibility conversion
 
-This is not simply an unchanged macOS executable running on iOS. The converter performs local Mach-O metadata and dependency changes and targeted binary adaptation for the interpreter and compatibility frameworks. It was developed using binary analysis/reverse engineering for interoperability, with the design intent of preserving game licensing and Steam checks rather than bypassing them. The downloaded original is staged separately; the resulting game IPA still requires ordinary signing and installation. The public project does not grant any rights to the commercial game. See the [converter documentation](interpreter/controls/converter/README.md) and [Steam implementation](interpreter/controls/steam/).
+The compatibility layer combines a runtime with on-device binary adaptation. It preserves the original downloaded files and produces a separate iOS app package for personal use. Game assets, levels and puzzle resources are copied unchanged and verified against Steam's file hashes; the converter does not edit their contents or introduce changes to gameplay rules or progression. Compatibility adaptation adjusts Mach-O metadata, library dependencies and selected executable instructions to connect the game to the runtime. Binary analysis/reverse engineering is used for interoperability, not to bypass game licensing or Steam checks. The resulting IPA requires ordinary signing and installation. See the [converter documentation](interpreter/controls/converter/README.md).
 
 ### Terms and account risks
 
