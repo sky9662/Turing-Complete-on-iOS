@@ -2,9 +2,11 @@
 
 An experimental, unofficial project for playing [Turing Complete](https://store.steampowered.com/app/1444480/Turing_Complete/) on iPhone and iPad using your own Steam copy of the game.
 
-**No JIT required. No game files included. Sideloading required.**
+**No JIT required. No game files included. Sideloading required. A valid Steam license is required.**
 
-[Download the Setup IPA](https://github.com/sky9662/Turing-Complete-on-iOS/releases/tag/v0.5) · [Report an issue](https://github.com/sky9662/Turing-Complete-on-iOS/issues)
+Experimental third-party compatibility software. Steam connectivity uses unofficial client-protocol implementations; Valve and the game developer have not been confirmed to authorize this integration. See [compatibility, Steam services and terms](#compatibility-steam-services-and-terms) before using it.
+
+[Download the Setup IPA](https://github.com/sky9662/Turing-Complete-on-iOS/releases/tag/v0.51) · [Report an issue](https://github.com/sky9662/Turing-Complete-on-iOS/issues)
 
 ![Turing Complete running on iOS with customizable touch controls](docs/images/gameplay.webp)
 
@@ -22,16 +24,36 @@ An experimental, unofficial project for playing [Turing Complete](https://store.
 
 You must own Turing Complete on Steam. Public downloads contain the setup app and compatibility components only, not the commercial game.
 
-1. Download `TuringComplete-Setup.ipa` from [Releases](https://github.com/sky9662/Turing-Complete-on-iOS/releases/tag/v0.5) and install it using your usual iOS/iPadOS sideloading tool.
+1. Download `TuringComplete-Setup.ipa` from [Releases](https://github.com/sky9662/Turing-Complete-on-iOS/releases/tag/v0.51) and install it using your usual iOS/iPadOS sideloading tool.
 2. Open the setup app, sign in to your Steam account, complete Steam Guard verification if required, and download your purchased game.
 3. Choose the tested game version **2.1.334**, or try the latest version at your own risk.
 4. Let the app convert the game on your device and export an IPA. Install that IPA using your usual signing tool.
 
 No computer is required for the conversion itself. The complete phone-only signing and installation handoff is still being verified. Game-containing IPAs are generated locally for personal use and are not distributed by this project.
 
+## Compatibility, Steam services and terms
+
+### What this project distributes
+
+The public Setup IPA contains the compatibility runtime, setup interface and corresponding open-source code/notices. It does not contain Turing Complete's commercial executables, libraries or game assets. Users must have a valid Steam license, and the installer requests authorization from Steam for the selected game content. If authorization is refused, the download stops. Any exported IPA containing the game is for the user's local personal use; do not redistribute it or use this project to obtain content without permission.
+
+### How Steam connectivity works
+
+Authentication uses Valve's IAuthenticationService endpoint, including the Steam Guard flow. Game downloading and Cloud synchronization use a third-party implementation of Steam client protocols, including authenticated CM connections and Steam content-server requests, adapted from BCD/Madeira. Downloads use server-issued authorization and decryption material, and file integrity is checked. An official server address does not make this an officially supported public Steam Web API integration. No claim of Valve approval is made.
+
+### Local compatibility conversion
+
+This is not simply an unchanged macOS executable running on iOS. The converter performs local Mach-O metadata and dependency changes and targeted binary adaptation for the interpreter and compatibility frameworks. It was developed using binary analysis/reverse engineering for interoperability, with the design intent of preserving game licensing and Steam checks rather than bypassing them. The downloaded original is staged separately; the resulting game IPA still requires ordinary signing and installation. The public project does not grant any rights to the commercial game. See the [converter documentation](interpreter/controls/converter/README.md) and [Steam implementation](interpreter/controls/steam/).
+
+### Terms and account risks
+
+Steam's [Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) (notably sections 2.A, 2.G, 4 and 9) restricts software modification, reverse engineering and emulation or redirection of Valve communication protocols, subject to applicable permissions and law. [Steam Web API Terms](https://steamcommunity.com/dev/apiterms) and game-specific license terms may also apply. This experimental integration has not been confirmed as permitted by Valve or the game developer. Using it may create contractual or account risks even if the game is legitimately licensed and no game files are distributed. No guarantee of continued Steam access, account safety or legal compliance is made. Please review the applicable terms; do not use Steam integration if you are unwilling to accept that uncertainty.
+
+The project is intended for interoperability and personal use, not piracy, unauthorized access or cheating. If you identify a specific rights, licensing or security concern, please open an issue with the relevant clause or implementation reference (do not post credentials or commercial game files). The project welcomes review and correction.
+
 ## Steam account privacy
 
-The implementation communicates directly with Steam services; there is no project-run login server or third-party login relay. Passwords are not saved or logged. Sign-in tokens are stored locally in the iOS Keychain. Game files are downloaded from Steam-authorized content servers, and conversion takes place on your device.
+The app itself handles the credentials entered into its sign-in UI and communicates directly with Steam services; there is no project-run login server or third-party login relay in the reviewed implementation. The implementation is designed not to save or log passwords; sign-in tokens are stored locally in the iOS Keychain. This is third-party software, not the official Steam sign-in client, and has not undergone an independent security audit. Game files are downloaded from Steam-authorized content servers, and conversion takes place on your device.
 
 This is an unofficial client, not an official Steam or Turing Complete app. The source for its authentication and download implementation is available [here](interpreter/controls/steam/).
 
