@@ -1,0 +1,55 @@
+name: Publish v0.5 public preview
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v0-5.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: tc-public-v0-5
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.repository_id == '1472969795' && github.event.repository.private == false
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Verify and publish existing source-only setup build
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.5 --repo "$GH_REPO" >/dev/null 2>&1; then
+            echo 'v0.5 already exists; leaving it unchanged.'
+            exit 0
+          fi
+          gh release download tc-controls-48118704986-1 --repo "$GH_REPO" --pattern TuringComplete-Setup.ipa
+          echo '52a1d82882f029eb5488b7edec32d91d229361c67aca85723b328e8956b3acc6  TuringComplete-Setup.ipa' | sha256sum -c -
+          unzip -tq TuringComplete-Setup.ipa
+          python3 - <<'PY'
+          from zipfile import ZipFile
+          from pathlib import PurePosixPath
+          with ZipFile('TuringComplete-Setup.ipa') as z:
+              for name in z.namelist():
+                  p = PurePosixPath(name)
+                  assert p.name not in {'Turing Complete', 'compile.dylib', 'game_engine.dylib', 'libsteam_api.dylib', 'embedded.mobileprovision'}, name
+                  assert not {'asset', 'TCDownloads', 'TCConversions', 'TCCloud'} & set(p.parts), name
+          PY
+          cat > notes.md <<'EOF'
+          First public preview of Turing Complete on iOS.
+
+          - No JIT required.
+          - Requires sideloading and your own Steam copy of Turing Complete.
+          - On-device game download and conversion, editable touch controls, and Steam Cloud integration.
+          - No commercial game files are included.
+          - Experimental: compatibility and complete phone-only installation handoff are not yet universally verified.
+
+          This is the unchanged source-only setup IPA from successful build 48118704986.
+          SHA-256: 52a1d82882f029eb5488b7edec32d91d229361c67aca85723b328e8956b3acc6
+
+          See the README and bundled source and license notices for installation, limitations and credits.
+          EOF
+          gh release create v0.5 TuringComplete-Setup.ipa --repo "$GH_REPO" --target 8d5004f17c4f999b9730c57ea9d5608a68ed381d --title 'Turing Complete on iOS v0.5' --notes-file notes.md --prerelease
